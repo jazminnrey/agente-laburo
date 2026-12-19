@@ -86,6 +86,50 @@ tailscale serve --bg 3001
 
 Te da una dirección `https://nombre-de-tu-compu.xxxx.ts.net` que solo abren tus aparatos de Tailscale. Como es https, en Android queda instalada como app completa. La compu igual tiene que estar prendida con el agente corriendo.
 
+## Subirlo a internet (gratis, para usarlo sin tu compu)
+
+Así queda en una dirección propia (algo como `https://laburo-agent.onrender.com`) que abrís desde el celu o cualquier compu, con tu código de acceso. Usa tres servicios gratis:
+
+- **Render** corre la app. En el plan gratis se duerme si nadie la usa por 15 minutos; al abrirla de nuevo tarda cerca de un minuto en despertar.
+- **Turso** guarda los datos (avisos, clientes, perfil y CVs). Render gratis borra sus archivos cada vez que se duerme, por eso los datos van aparte.
+- **GitHub Actions** la despierta todos los días a las 8:00 y le pide que busque avisos.
+
+Lo único que se paga es lo mismo de siempre: el uso de la API de Claude.
+
+### 1. Base de datos en Turso
+
+1. Entrá a https://turso.tech y creá una cuenta (podés entrar con GitHub; no pide tarjeta).
+2. Creá una base de datos (por ejemplo `laburo`), en la región más cercana a Estados Unidos este.
+3. Copiá su **URL** (empieza con `libsql://`) y creá un **token** de acceso. Guardá los dos: van en el paso 2.
+
+### 2. La app en Render
+
+1. Entrá a https://render.com y creá una cuenta con tu GitHub.
+2. **New → Blueprint** y elegí el repo `agente-laburo`. Render lee el archivo `render.yaml` y arma todo solo.
+3. Te pide estas variables:
+   - `CODIGO_CELULAR`: inventá una contraseña de al menos 12 letras o números (no importan mayúsculas ni guiones). Es lo que vas a escribir para entrar.
+   - `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN`: los del paso 1.
+   - `ANTHROPIC_API_KEY`: tu clave de Claude.
+   - `GOOGLE_API_KEY`: opcional, para buscar clientes en Google Maps.
+4. Tocá **Apply**. A los pocos minutos aparece la dirección de tu app arriba a la izquierda.
+
+### 3. La búsqueda diaria (GitHub)
+
+En GitHub, en tu repo: **Settings → Secrets and variables → Actions → New repository secret**, y creá dos:
+
+- `AGENTE_URL`: la dirección de Render (por ejemplo `https://laburo-agent.onrender.com`).
+- `CODIGO_CELULAR`: el mismo código del paso 2.
+
+Para probarla ya: pestaña **Actions → Búsqueda diaria → Run workflow**. Ojo: GitHub pausa las tareas programadas si el repo pasa 60 días sin cambios; si pasa, te manda un mail y la reactivás con un clic.
+
+### 4. En el celu
+
+Abrí la dirección de Render, escribí el código y agregala a la pantalla de inicio (iPhone: Compartir → *Agregar a inicio*; Android: menú ⋮ → *Instalar app* o *Agregar a la pantalla principal*). Como es https, queda como una app más.
+
+### Pasar los datos que ya tenés en la compu (opcional)
+
+Poné `TURSO_DATABASE_URL` y `TURSO_AUTH_TOKEN` en tu `.env` y corré `npm run subir-a-turso`. Copia avisos, clientes, perfil y CVs sin borrar nada. Después sacá esas dos líneas del `.env` si querés que la compu siga usando su propia base.
+
 ## De dónde saca los avisos
 
 | Fuente | Cómo | Qué trae |
@@ -187,4 +231,3 @@ El `.gitignore` ya deja afuera `.env` y `data/` (tu perfil con tus datos persona
 - Leer automáticamente las alertas de LinkedIn y Bumeran que te llegan al mail (con la API de Gmail).
 - Avisarte por Telegram cuando aparezca un aviso con más de 80 de encaje.
 - Generar el boceto del rediseño de cada negocio como una página HTML.
-- Pasar de SQLite a PostgreSQL y desplegarlo en un servidor para que corra aunque tu compu esté apagada.

@@ -18,9 +18,10 @@ export default function App() {
   // null = todavía no sé; true = puede usar la app; false = hay que pedir el código (celular);
   // 'offline' = no contesta el agente (compu apagada u otra red).
   const [access, setAccess] = useState(null);
+  const [cloud, setCloud] = useState(false);
   const check = useCallback(() => {
     setAccess(null);
-    fetch('/api/session').then((r) => r.json()).then((s) => setAccess(Boolean(s.ok))).catch(() => setAccess('offline'));
+    fetch('/api/session').then((r) => r.json()).then((s) => { setCloud(Boolean(s.cloud)); setAccess(Boolean(s.ok)); }).catch(() => setAccess('offline'));
   }, []);
 
   useEffect(() => {
@@ -39,7 +40,7 @@ export default function App() {
   }, [check]);
 
   if (access === null) return <div className="splash" aria-busy="true"><span className="brand-mark" aria-hidden="true">L</span></div>;
-  if (access !== true) return <Login offline={access === 'offline'} onRetry={check} onDone={() => setAccess(true)} />;
+  if (access !== true) return <Login cloud={cloud} offline={access === 'offline'} onRetry={check} onDone={() => setAccess(true)} />;
   return <Dashboard />;
 }
 

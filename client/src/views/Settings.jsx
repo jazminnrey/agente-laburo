@@ -117,9 +117,9 @@ function MobileAccess() {
   if (fromPhone) {
     return (
       <fieldset className="phone">
-        <legend>Este celular</legend>
-        <p className="hint">Estás usando el agente desde el celular. Si lo perdés o lo prestás, cerrá la sesión acá (o cambiá el código en la compu).</p>
-        <button className="btn ghost" onClick={async () => { await api.post('/api/logout'); location.reload(); }}>Cerrar sesión en este celular</button>
+        <legend>Este aparato</legend>
+        <p className="hint">Si perdés o prestás este aparato, cerrá la sesión acá. Para sacar a todos los aparatos de una, cambiá el código de acceso.</p>
+        <button className="btn ghost" onClick={async () => { await api.post('/api/logout'); location.reload(); }}>Cerrar sesión en este aparato</button>
       </fieldset>
     );
   }

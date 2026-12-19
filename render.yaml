@@ -1,0 +1,25 @@
+# Configuración para Render (plan gratis). Ver "Subirlo a internet" en el README.
+services:
+  - type: web
+    name: laburo-agent
+    runtime: node
+    plan: free
+    region: ohio
+    buildCommand: npm install && npm --prefix client install --include=dev && npm --prefix client run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      # Las claves se cargan a mano en Render (nunca en GitHub).
+      - key: CODIGO_CELULAR
+        sync: false
+      - key: TURSO_DATABASE_URL
+        sync: false
+      - key: TURSO_AUTH_TOKEN
+        sync: false
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: GOOGLE_API_KEY
+        sync: false

@@ -6,6 +6,7 @@ import PDFDocument from 'pdfkit';
 import { askJSON, clip } from '../ai.js';
 import { config, hasAI } from '../config.js';
 import { allSkills } from '../profile.js';
+import { db, now, usingTurso } from '../db.js';
 import { normalize, slugify } from '../util.js';
 
 const SCHEMA = {
@@ -86,11 +87,14 @@ const T = {
   en: { perfil: 'PROFESSIONAL SUMMARY', hab: 'SKILLS', proy: 'PROJECTS', edu: 'EDUCATION', form: 'ADDITIONAL TRAINING', bl: 'SOFT SKILLS AND LANGUAGES', idi: 'Languages' },
 };
 
-export function renderPDF(cv, profile, fileBase) {
+// Arma el PDF, lo guarda en la base (así se puede bajar también desde internet) y, en tu compu, en data/cvs.
+export async function renderPDF(cv, profile, fileBase) {
   const t = T[cv.idioma] || T.es;
-  const file = path.join(config.dataDir, 'cvs', `${slugify(fileBase)}.pdf`);
+  const name = `${slugify(fileBase)}.pdf`;
   const doc = new PDFDocument({ size: 'A4', margins: { top: 40, bottom: 36, left: 48, right: 48 }, info: { Title: `CV ${profile.nombre}`, Author: profile.nombre } });
-  doc.pipe(fs.createWriteStream(file));
+  const chunks = [];
+  doc.on('data', (c) => chunks.push(c));
+  const done = new Promise((resolve, reject) => { doc.on('end', resolve); doc.on('error', reject); });
   const ACCENT = '#1f3a5f';
   const W = doc.page.width - 96;
   const c = profile.contacto || {};
@@ -129,5 +133,9 @@ export function renderPDF(cv, profile, fileBase) {
   doc.font('Helvetica-Bold').fontSize(10).text(`${t.idi}: `, { continued: true })
     .font('Helvetica').text(cv.idiomas || Object.entries(profile.idiomas || {}).map(([k, v]) => `${k} ${v}`).join(' | '));
   doc.end();
-  return path.basename(file);
+  await done;
+  const pdf = Buffer.concat(chunks);
+  await db.run('INSERT INTO cvs (file, pdf, created_at) VALUES (?, ?, ?) ON CONFLICT(file) DO UPDATE SET pdf = excluded.pdf, created_at = excluded.created_at', name, pdf, now());
+  if (!usingTurso) fs.writeFileSync(path.join(config.dataDir, 'cvs', name), pdf);
+  return name;
 }

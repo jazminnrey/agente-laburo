@@ -10,7 +10,12 @@ import crypto from 'node:crypto';
 import QRCode from 'qrcode';
 import { config } from './config.js';
 
-export const mobileEnabled = /^(1|si|sí|true|yes)$/i.test((process.env.ACCESO_CELULAR || '').trim());
+// En internet (Render u otro hosting con URL_PUBLICA) siempre se pide el código, venga de donde venga.
+const publicHost = process.env.RENDER_EXTERNAL_HOSTNAME
+  || (process.env.URL_PUBLICA ? new URL(process.env.URL_PUBLICA).host : '');
+export const cloud = Boolean(publicHost);
+export const publicUrl = () => `https://${publicHost}`;
+export const mobileEnabled = cloud || /^(1|si|sí|true|yes)$/i.test((process.env.ACCESO_CELULAR || '').trim());
 export const listenHost = mobileEnabled ? '0.0.0.0' : '127.0.0.1';
 
 const COOKIE = 'laburo_acceso';
@@ -20,6 +25,13 @@ const codeFile = path.join(config.dataDir, 'codigo-celular.txt');
 const normalizeCode = (c = '') => String(c).toUpperCase().replace(/[^A-Z0-9]/g, '');
 
 function loadCode() {
+  if (cloud) {
+    const c = normalizeCode(process.env.CODIGO_CELULAR);
+    if (c.length < 12) {
+      throw new Error('En internet hace falta la variable CODIGO_CELULAR con al menos 12 letras o números (es la contraseña para entrar).');
+    }
+    return c;
+  }
   if (process.env.CODIGO_CELULAR) return normalizeCode(process.env.CODIGO_CELULAR);
   if (fs.existsSync(codeFile)) {
     const c = normalizeCode(fs.readFileSync(codeFile, 'utf8'));
@@ -41,7 +53,7 @@ const safeEqual = (a, b) => {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 };
 
-export const isLocal = (req) => ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
+export const isLocal = (req) => !cloud && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress);
 
 const PRIVATE_IP = /^(10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.\d+\.\d+)$/;
 const hostName = (host = '') => host.replace(/:\d+$/, '').replace(/^\[|\]$/g, '').toLowerCase();
@@ -51,12 +63,14 @@ const hostName = (host = '') => host.replace(/:\d+$/, '').replace(/^\[|\]$/g, ''
 export function allowedHost(host) {
   const h = hostName(host);
   if (['localhost', '127.0.0.1', '::1'].includes(h)) return true;
+  if (cloud) return h === publicHost.toLowerCase();
   if (!mobileEnabled) return false;
   return PRIVATE_IP.test(h) || h.endsWith('.ts.net');
 }
 
 export function allowedOrigin(origin, host) {
   if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) return true;
+  if (cloud) return origin === publicUrl();
   try {
     const u = new URL(origin);
     return mobileEnabled && u.host === host && allowedHost(host);
@@ -71,22 +85,31 @@ const readCookie = (req, name) => {
   return '';
 };
 
-export const isAuthed = (req) => isLocal(req) || (mobileEnabled && safeEqual(readCookie(req, COOKIE), token));
+// También acepta "Authorization: Bearer <código>", para la búsqueda diaria de GitHub o la tarea programada de Claude.
+const bearer = (req) => normalizeCode((req.get('authorization') || '').replace(/^Bearer\s+/i, ''));
+export const isAuthed = (req) => isLocal(req)
+  || (mobileEnabled && (safeEqual(readCookie(req, COOKIE), token) || (Boolean(req.get('authorization')) && safeEqual(bearer(req), code))));
 
 // Pocos intentos por dirección: 8 errores seguidos bloquean esa dirección 15 minutos.
+// Y en total: más de 40 errores en una hora (de cualquier lado) bloquean el ingreso una hora.
 const attempts = new Map();
 const LOCK_MS = 15 * 60 * 1000;
+const allFails = { fails: 0, since: Date.now(), until: 0 };
 
 export function login(req, res) {
   if (!mobileEnabled) return res.status(400).json({ error: 'El acceso desde el celular está apagado.' });
-  const ip = req.socket.remoteAddress;
+  const ip = req.ip || req.socket.remoteAddress;
   const a = attempts.get(ip) || { fails: 0, until: 0 };
-  if (a.until > Date.now()) return res.status(429).json({ error: 'Demasiados intentos. Probá de nuevo en 15 minutos.' });
+  if (a.until > Date.now() || allFails.until > Date.now()) return res.status(429).json({ error: 'Demasiados intentos. Probá de nuevo más tarde.' });
   if (!safeEqual(normalizeCode(req.body?.codigo), code)) {
+    if (Date.now() - allFails.since > 60 * 60 * 1000) { allFails.fails = 0; allFails.since = Date.now(); }
+    allFails.fails += 1;
+    if (allFails.fails > 40) allFails.until = Date.now() + 60 * 60 * 1000;
+    if (attempts.size > 5000) attempts.clear();
     a.fails += 1;
     if (a.fails >= 8) { a.fails = 0; a.until = Date.now() + LOCK_MS; }
     attempts.set(ip, a);
-    return res.status(401).json({ error: 'Ese código no es. Fijate en Configuración, en la compu.' });
+    return res.status(401).json({ error: cloud ? 'Ese código no es.' : 'Ese código no es. Fijate en Configuración, en la compu.' });
   }
   attempts.delete(ip);
   const secure = req.get('x-forwarded-proto') === 'https' || req.secure ? '; Secure' : '';
@@ -126,7 +149,7 @@ export async function mobileInfo() {
 }
 
 export async function printMobileHelp() {
-  if (!mobileEnabled) return;
+  if (!mobileEnabled || cloud) return;
   const urls = lanUrls();
   if (!urls.length) {
     console.log('  Celular: no encontré tu compu en una red de casa. ¿Está conectada al Wi-Fi?\n');

@@ -13,20 +13,25 @@ import * as computrabajo from './sources/computrabajo.js';
 const SOURCES = { getonboard, remotive, remoteok, computrabajo };
 export const state = { running: false, step: '', lastError: null };
 
-const insertJob = db.prepare(`INSERT OR IGNORE INTO jobs
+export const INSERT_JOB = `INSERT OR IGNORE INTO jobs
   (id, source, title, company, location, remote, url, description, published_at, fetched_at, dedupe_key)
-  VALUES (@id, @source, @title, @company, @location, @remote, @url, @description, @published_at, @fetched_at, @dedupe_key)`);
-const saveAnalysis = db.prepare('UPDATE jobs SET score = ?, analysis = ?, scored_at = ? WHERE id = ?');
+  VALUES (:id, :source, :title, :company, :location, :remote, :url, :description, :published_at, :fetched_at, :dedupe_key)`;
+const insertFields = (j) => ({
+  id: j.id, source: j.source, title: j.title, company: j.company, location: j.location, remote: j.remote,
+  url: j.url, description: j.description, published_at: j.published_at, fetched_at: j.fetched_at, dedupe_key: j.dedupe_key,
+});
+export const insertJob = (j) => db.run(INSERT_JOB, insertFields(j));
 
 export async function runJobSearch() {
   if (state.running) throw new Error('Ya hay una búsqueda en curso.');
   state.running = true; state.lastError = null;
-  const runId = startRun('empleos');
+  let runId = null;
   const summary = { porFuente: {}, nuevos: 0, descartadosPorSeniority: 0, analizados: 0, errores: [] };
   try {
-    const settings = getSettings();
-    const knownIds = new Set(db.prepare('SELECT id FROM jobs').all().map((r) => r.id));
-    const knownKeys = new Set(db.prepare('SELECT dedupe_key FROM jobs').all().map((r) => r.dedupe_key));
+    runId = await startRun('empleos');
+    const settings = await getSettings();
+    const knownIds = new Set((await db.all('SELECT id FROM jobs')).map((r) => r.id));
+    const knownKeys = new Set((await db.all('SELECT dedupe_key FROM jobs')).map((r) => r.dedupe_key));
     const exclude = new RegExp(settings.excludeTitle, 'i');
 
     for (const [name, src] of Object.entries(SOURCES)) {
@@ -40,10 +45,10 @@ export async function runJobSearch() {
           const key = dedupeKey(j.title, j.company);
           if (knownKeys.has(key)) continue; // mismo aviso publicado en otra fuente
           const tooSenior = exclude.test(j.title);
-          insertJob.run({ company: '', location: '', remote: 0, url: '', description: '', published_at: null, ...j, fetched_at: now(), dedupe_key: key });
+          await insertJob({ company: '', location: '', remote: 0, url: '', description: '', published_at: null, ...j, fetched_at: now(), dedupe_key: key });
           if (tooSenior) {
-            db.prepare("UPDATE jobs SET status = 'descartado', score = 0, analysis = ? WHERE id = ?")
-              .run(JSON.stringify({ resumen: 'Descartado automáticamente: el título pide seniority alta.', metodo: 'filtro' }), j.id);
+            await db.run("UPDATE jobs SET status = 'descartado', score = 0, analysis = ? WHERE id = ?",
+              JSON.stringify({ resumen: 'Descartado automáticamente: el título pide seniority alta.', metodo: 'filtro' }), j.id);
             summary.descartadosPorSeniority += 1;
           }
           knownIds.add(j.id); knownKeys.add(key); nuevos += 1;
@@ -62,15 +67,15 @@ export async function runJobSearch() {
     state.lastError = e.message; summary.errores.push(e.message);
     throw e;
   } finally {
-    finishRun(runId, summary);
+    if (runId) await finishRun(runId, summary).catch((e) => console.error('[empleos]', e.message));
     state.running = false; state.step = '';
   }
 }
 
 export async function analyzePending(limit = 40, errores = []) {
-  const profile = getProfile();
+  const profile = await getProfile();
   const max = hasAI() ? limit : 100000; // sin IA no hay costo
-  const pending = db.prepare("SELECT * FROM jobs WHERE scored_at IS NULL AND status != 'descartado' ORDER BY fetched_at DESC LIMIT ?").all(max);
+  const pending = await db.all("SELECT * FROM jobs WHERE scored_at IS NULL AND status != 'descartado' ORDER BY fetched_at DESC LIMIT ?", max);
   let n = 0;
   for (const job of pending) {
     try {
@@ -84,8 +89,8 @@ export async function analyzePending(limit = 40, errores = []) {
   return n;
 }
 
-export async function analyzeOne(job, profile = getProfile()) {
-  const a = await analyzeJob(job, profile);
-  saveAnalysis.run(a.score, JSON.stringify(a), now(), job.id);
+export async function analyzeOne(job, profile) {
+  const a = await analyzeJob(job, profile || (await getProfile()));
+  await db.run('UPDATE jobs SET score = ?, analysis = ?, scored_at = ? WHERE id = ?', a.score, JSON.stringify(a), now(), job.id);
   return a;
 }
