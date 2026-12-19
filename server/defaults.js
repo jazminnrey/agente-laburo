@@ -17,7 +17,8 @@ export const DEFAULT_SETTINGS = {
     { termino: 'estudiante de sistemas', ciudad: 'cordoba' },
     { termino: 'programador part time', ciudad: '' },
   ],
-  sources: { getonboard: true, remotive: true, remoteok: true, computrabajo: true },
+  // Computrabajo bloquea las búsquedas automáticas (responde 403): viene apagado; sus avisos llegan por la bandeja.
+  sources: { getonboard: true, remotive: true, remoteok: true, computrabajo: false },
   // Se descartan antes de gastar IA: títulos que piden seniority alta.
   excludeTitle: '\\b(senior|sr\\.?|ssr|semi ?senior|lead|l[ií]der|staff|principal|head|manager|gerente|jefe|director|architect|arquitecto)\\b',
   // Máximo de avisos que analiza la IA por corrida (controla el gasto).

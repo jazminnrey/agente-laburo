@@ -170,6 +170,7 @@ input[type='range'] { padding: 0; accent-color: var(--tinta); }
 .settings { max-width: 760px; }
 fieldset { border: 1.5px solid var(--linea); border-radius: 10px; padding: 12px 18px; background: var(--hoja); }
 legend { font: 700 15px var(--display); padding: 0 6px; }
+fieldset.danger { margin: 18px 0; border-color: var(--rojo-claro); }
 .check { flex-direction: row; align-items: baseline; gap: 10px; color: var(--tinta); padding: 4px 0; }
 
 /* ---------- Pantallas chicas ---------- */

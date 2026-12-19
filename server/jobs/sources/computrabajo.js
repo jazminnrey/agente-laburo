@@ -11,7 +11,15 @@ export async function fetchJobs({ computrabajo = [], maxComputrabajoDetails = 25
   const found = new Map();
   for (const { termino, ciudad } of computrabajo) {
     const path = `/trabajo-de-${slugify(termino)}${ciudad ? `-en-${slugify(ciudad)}` : ''}`;
-    const html = await getText(BASE + path);
+    let html;
+    try {
+      html = await getText(BASE + path);
+    } catch (e) {
+      if (/\b403\b/.test(e.message)) {
+        throw new Error('Computrabajo bloquea las búsquedas automáticas (error 403). Apagalo en Configuración: sus avisos pueden llegar por la bandeja de entrada.');
+      }
+      throw e;
+    }
     const $ = cheerio.load(html);
     $('article').each((_, el) => {
       const a = $(el).find('h2 a').first();

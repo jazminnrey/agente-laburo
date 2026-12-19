@@ -4,6 +4,7 @@ import { db, getSettings, now, startRun, finishRun } from '../db.js';
 import { getProfile } from '../profile.js';
 import { dedupeKey } from '../util.js';
 import { analyzeJob } from './analyze.js';
+import { hasAI } from '../config.js';
 import * as getonboard from './sources/getonboard.js';
 import * as remotive from './sources/remotive.js';
 import * as remoteok from './sources/remoteok.js';
@@ -68,7 +69,8 @@ export async function runJobSearch() {
 
 export async function analyzePending(limit = 40, errores = []) {
   const profile = getProfile();
-  const pending = db.prepare("SELECT * FROM jobs WHERE scored_at IS NULL AND status != 'descartado' ORDER BY fetched_at DESC LIMIT ?").all(limit);
+  const max = hasAI() ? limit : 100000; // sin IA no hay costo
+  const pending = db.prepare("SELECT * FROM jobs WHERE scored_at IS NULL AND status != 'descartado' ORDER BY fetched_at DESC LIMIT ?").all(max);
   let n = 0;
   for (const job of pending) {
     try {

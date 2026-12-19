@@ -1,6 +1,6 @@
 import { askJSON, clip } from '../ai.js';
 import { config, hasAI } from '../config.js';
-import { normalize } from '../util.js';
+import { normalize, openToArgentina } from '../util.js';
 import { allSkills } from '../profile.js';
 
 const SCHEMA = {
@@ -50,7 +50,10 @@ export function keywordAnalysis(job, profile) {
   if (partTime) score += 20;
   if (junior) score += 15;
   if (senior) score -= 30;
-  if (/cordoba|remot/.test(normalize(`${job.location} ${job.description.slice(0, 400)}`))) score += 5;
+  if (/cordoba|remot|argentina/.test(normalize(job.location || ''))) score += 5;
+  if (/(analista|analyst|qa|tester|test|soporte|support|help ?desk|junior|trainee|pasant|intern|desarrollador|developer|full ?stack|scrum|project)/.test(normalize(job.title))) score += 10;
+  const ubicacionOk = openToArgentina(job.location) && !/\b(chile|peru|colombia|mexico|uruguay|espana|spain)\b/.test(normalize(job.location || ''));
+  if (!ubicacionOk) score -= 40;
   score = Math.max(0, Math.min(100, score));
   return {
     score,
@@ -59,7 +62,7 @@ export function keywordAnalysis(job, profile) {
     jornada: partTime ? 'part time' : 'no especifica',
     modalidad: /remot/.test(text) ? 'remoto' : 'no especifica',
     seniority: junior ? 'junior' : senior ? 'senior' : 'no especifica',
-    ubicacion_compatible: true,
+    ubicacion_compatible: ubicacionOk,
     cumple,
     faltan: [],
     excluyentes_no_cumplidos: [],

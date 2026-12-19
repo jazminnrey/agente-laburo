@@ -153,6 +153,13 @@ app.patch('/api/leads/:id', wrap((req, res) => {
   res.json(leadOut(db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)));
 }));
 
+// Borra los avisos que nunca tocaste (estado "nuevo" o "descartado" y sin notas). Los que marcaste se conservan.
+app.post('/api/jobs/clear-untouched', wrap((req, res) => {
+  if (state.running) throw new Error('Esperá a que termine la búsqueda en curso.');
+  const r = db.prepare("DELETE FROM jobs WHERE status IN ('nuevo', 'descartado') AND (notes IS NULL OR notes = '') AND cv_file IS NULL").run();
+  res.json({ borrados: Number(r.changes) });
+}));
+
 // ---------- Configuración y perfil ----------
 app.get('/api/settings', (req, res) => res.json(getSettings()));
 app.put('/api/settings', wrap((req, res) => {

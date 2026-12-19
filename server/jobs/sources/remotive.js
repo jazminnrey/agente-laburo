@@ -1,7 +1,7 @@
 // Remotive: API pública de trabajos remotos (internacionales). Sin clave.
 // Sus términos piden no republicar los avisos en otros sitios: acá solo se usan para tu búsqueda personal.
 // Docs: https://github.com/remotive-com/remote-jobs-api
-import { getJSON, htmlToText, sleep } from '../../util.js';
+import { getJSON, htmlToText, sleep, openToArgentina } from '../../util.js';
 
 export const name = 'remotive';
 
@@ -10,6 +10,7 @@ export async function fetchJobs({ keywords }) {
   for (const kw of keywords) {
     const res = await getJSON(`https://remotive.com/api/remote-jobs?search=${encodeURIComponent(kw)}&limit=50`);
     for (const j of res.jobs || []) {
+      if (!openToArgentina(j.candidate_required_location)) continue;
       out.push({
         id: `remotive:${j.id}`,
         source: name,

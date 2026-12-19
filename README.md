@@ -64,7 +64,7 @@ Levanta la API con recarga automática y el dashboard en http://localhost:5173.
 | GetOnBoard | API pública oficial | Tech en Latinoamérica, mucho remoto |
 | Remotive | API pública oficial | Remotos internacionales |
 | RemoteOK | API pública oficial | Remotos internacionales |
-| Computrabajo | Lee las páginas públicas, despacio | Argentina (Córdoba y resto) |
+| Computrabajo | Apagado: bloquea los programas (error 403). Sus avisos llegan por la bandeja | Argentina (Córdoba y resto) |
 | LinkedIn, Bumeran, Indeed, ZonaJobs | **Bandeja de entrada** (tarea programada de Claude) o a mano | Lo que veas ahí |
 
 ¿Por qué LinkedIn y Bumeran van a mano? Porque sus condiciones de uso prohíben que un programa lea sus avisos, y si lo detectan te pueden bloquear la cuenta. Un truco útil: activá las alertas de empleo de LinkedIn y Bumeran por mail y pegá en el agente los avisos que te interesen.
@@ -92,7 +92,9 @@ Formato del archivo:
 
 `fuente` puede ser `linkedin`, `bumeran`, `zonajobs`, `indeed`, `computrabajo`, `getonboard`, `glassdoor` u `otra`. `titulo` y `descripcion` son obligatorios. Los avisos repetidos se ignoran.
 
-Computrabajo no tiene API: el agente lee las mismas páginas que ves en el navegador, con pausas entre cada una y pocos avisos por corrida. Si Computrabajo cambia su diseño, puede dejar de encontrar avisos; los selectores están en `server/jobs/sources/computrabajo.js`.
+Computrabajo no tiene API y bloquea a los programas que leen sus páginas (responde error 403), así que viene apagado. El código queda en `server/jobs/sources/computrabajo.js` por si algún día lo permiten; mientras tanto, sus avisos entran por la bandeja de entrada.
+
+Las fuentes remotas (GetOnBoard, Remotive, RemoteOK) solo guardan avisos abiertos a gente de Argentina: remotos desde cualquier país, de Latinoamérica o con oficina en Argentina.
 
 ## La parte de clientes (agencia)
 

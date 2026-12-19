@@ -86,6 +86,14 @@ export default function Settings({ status }) {
         <label className="block">Búsquedas de clientes en Google Maps (una por línea)
           <textarea rows="4" value={s.leadText} onChange={(e) => setS({ ...s, leadText: e.target.value })} />
         </label>
+        <fieldset className="danger">
+          <legend>Empezar de cero</legend>
+          <p className="hint">Borra los avisos que nunca marcaste. Se conservan los que tienen estado (me interesa, postulada, entrevista), notas o un CV armado.</p>
+          <button className="btn ghost" onClick={async () => {
+            if (!window.confirm('¿Borrar los avisos que no marcaste?')) return;
+            try { const r = await api.post('/api/jobs/clear-untouched'); setMsg(`Listo: se borraron ${r.borrados} avisos. Buscá de nuevo desde Empleos.`); } catch (e) { setErr(e.message); }
+          }}>Borrar avisos sin revisar</button>
+        </fieldset>
         <label>Negocios por búsqueda (máximo 20)
           <input type="number" min="1" max="20" value={s.leadsPerQuery} onChange={(e) => setS({ ...s, leadsPerQuery: e.target.value })} />
         </label>

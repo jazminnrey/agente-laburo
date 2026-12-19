@@ -42,3 +42,12 @@ export async function getText(url, opts) {
 }
 
 export const slugify = (s) => normalize(s).replace(/ /g, '-').slice(0, 60);
+
+// ¿Un aviso remoto acepta gente que vive en Argentina? Vacío = no aclara, así que se deja pasar.
+export function openToArgentina(location = '') {
+  const l = normalize(location);
+  if (!l) return true;
+  if (l === 'remote' || l === 'remoto') return true;
+  return /(worldwide|anywhere|global|latam|latin america|south america|americas|argentina|cualquier)/.test(l)
+    && !/\b(only|solo)\b.*\b(us|usa|united states|uk|europe|eu|canada|india)\b/.test(l);
+}
