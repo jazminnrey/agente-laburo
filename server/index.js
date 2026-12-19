@@ -9,10 +9,20 @@ import { runJobSearch, analyzeOne, state } from './jobs/pipeline.js';
 import { tailorCV, renderPDF } from './jobs/cv.js';
 import { runLeadSearch, auditOne, proposalFor, leadState } from './leads/pipeline.js';
 import { dedupeKey } from './util.js';
-import { checkInbox, inboxDir } from './jobs/inbox.js';
+import { checkInbox, inboxDir, receiveItems } from './jobs/inbox.js';
 
 const app = express();
-app.use(express.json({ limit: '1mb' }));
+app.use(express.json({ limit: '3mb' }));
+
+// Solo el propio dashboard puede cambiar datos: si un pedido viene desde otra página web abierta en tu navegador, se rechaza.
+app.use((req, res, next) => {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
+  const origin = req.get('origin');
+  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+    return res.status(403).json({ error: 'Pedido rechazado: viene de otro sitio.' });
+  }
+  next();
+});
 
 const JOB_STATUSES = ['nuevo', 'me interesa', 'postulada', 'entrevista', 'descartado'];
 const LEAD_STATUSES = ['nuevo', 'contactado', 'respondió', 'cliente', 'descartado'];
@@ -187,6 +197,8 @@ app.use((err, req, res, next) => {
 const inboxTick = () => checkInbox().then((s) => s && console.log('[bandeja]', JSON.stringify(s))).catch((e) => console.error('[bandeja]', e.message));
 setTimeout(inboxTick, 3000);
 setInterval(inboxTick, 60 * 1000);
+// La tarea programada de Claude manda acá los avisos que encontró (mismo formato que los archivos de la bandeja).
+app.post('/api/inbox', wrap(async (req, res) => res.json(await receiveItems(req.body?.avisos ?? req.body?.jobs))));
 app.post('/api/inbox/check', wrap(async (req, res) => res.json((await checkInbox()) || { archivos: [] })));
 
 // Búsqueda automática diaria mientras el servidor esté prendido.

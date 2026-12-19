@@ -90,6 +90,8 @@ Formato del archivo:
 }
 ```
 
+Los mismos avisos también se pueden mandar directo a la API con `POST http://localhost:3001/api/inbox` y ese mismo cuerpo JSON. Así los entrega la tarea programada de Claude cuando el agente está prendido.
+
 `fuente` puede ser `linkedin`, `bumeran`, `zonajobs`, `indeed`, `computrabajo`, `getonboard`, `glassdoor` u `otra`. `titulo` y `descripcion` son obligatorios. Los avisos repetidos se ignoran.
 
 Computrabajo no tiene API y bloquea a los programas que leen sus páginas (responde error 403), así que viene apagado. El código queda en `server/jobs/sources/computrabajo.js` por si algún día lo permiten; mientras tanto, sus avisos entran por la bandeja de entrada.
