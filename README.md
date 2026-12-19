@@ -57,6 +57,35 @@ Levanta la API con recarga automática y el dashboard en http://localhost:5173.
 
 ---
 
+## Usarlo desde el celular (como app)
+
+El agente sigue corriendo en tu compu; el celular lo abre por el Wi-Fi de tu casa y lo podés dejar en la pantalla de inicio como cualquier app.
+
+1. Agregá esta línea al `.env` y volvé a prender el agente (`npm start`):
+   ```
+   ACCESO_CELULAR=si
+   ```
+2. La primera vez, Windows pregunta si dejás que Node.js use la red: aceptá **solo para redes privadas**. (Tu Wi-Fi de casa tiene que estar marcado como red privada en Windows.)
+3. En la consola y en **Configuración → Usar desde el celular** aparece un **QR**. Con el celular en el mismo Wi-Fi, escanealo con la cámara y listo: entra solo.
+   Si no podés escanear, abrí la dirección que aparece ahí (algo como `http://192.168.0.15:3001`) y escribí el código de acceso.
+4. Para tenerla como app:
+   - **iPhone (Safari):** Compartir → *Agregar a inicio*.
+   - **Android (Chrome):** menú ⋮ → *Agregar a la pantalla principal*.
+
+En el celular tenés todo: la lista de avisos con el puntaje, el detalle, armar y descargar el CV, cambiar estados y notas, los clientes y copiar las propuestas para mandarlas por WhatsApp.
+
+**Seguridad:** sin `ACCESO_CELULAR` el agente sigue escuchando solo en tu compu, como antes. Con el acceso prendido, cualquier aparato que no sea tu compu necesita el código (se guarda en `data/codigo-celular.txt`, fuera de Git). Después de 8 códigos mal puestos esa dirección queda bloqueada 15 minutos. Si perdés el celular, borrá `data/codigo-celular.txt` y reiniciá el agente: se genera un código nuevo y todos los celulares tienen que volver a entrar. Usalo solo en redes de confianza (tu casa), no en el Wi-Fi de un bar.
+
+### Desde cualquier lado (opcional, con Tailscale)
+
+Para usarlo fuera de casa sin abrir puertos del router, instalá [Tailscale](https://tailscale.com) (gratis para uso personal) en la compu y en el celular, con la misma cuenta. Con `ACCESO_CELULAR=si` en el `.env`, corré en la compu:
+
+```bash
+tailscale serve --bg 3001
+```
+
+Te da una dirección `https://nombre-de-tu-compu.xxxx.ts.net` que solo abren tus aparatos de Tailscale. Como es https, en Android queda instalada como app completa. La compu igual tiene que estar prendida con el agente corriendo.
+
 ## De dónde saca los avisos
 
 | Fuente | Cómo | Qué trae |
@@ -126,6 +155,7 @@ laburo-agent/
 ├── server/
 │   ├── index.js              API (Express) + tarea diaria (node-cron)
 │   ├── db.js                 Base SQLite en data/laburo.db
+│   ├── mobile.js             Acceso desde el celular (código, QR, red de casa)
 │   ├── ai.js                 Cliente de la API de Claude con salida JSON estructurada
 │   ├── jobs/
 │   │   ├── sources/          Un archivo por plataforma (fácil de agregar más)
@@ -137,7 +167,7 @@ laburo-agent/
 │       ├── places.js         Google Places (Text Search)
 │       ├── audit.js          Chequeos propios + PageSpeed Insights
 │       └── proposal.js       Borrador de propuesta con IA
-├── client/                   Dashboard en React + Vite
+├── client/                   Dashboard en React + Vite (también app instalable en el celular)
 └── data/                     Tu perfil, la base y los CVs (no se sube a GitHub)
 ```
 
@@ -146,7 +176,7 @@ Decisiones que vale la pena contar en una entrevista:
 - **Salida estructurada**: la IA responde siempre con un JSON que cumple un esquema, así el dashboard nunca recibe texto suelto.
 - **Control anti-invención**: después de que la IA arma el CV, el código descarta cualquier habilidad que no esté en tu perfil, y el dashboard te avisa cuáles sacó.
 - **Gasto acotado**: filtro por título antes de llamar a la IA, deduplicación entre fuentes y un máximo de avisos por corrida.
-- **Seguridad básica**: el servidor solo escucha en `127.0.0.1`, las claves viven en `.env` (fuera de Git), la auditoría se niega a abrir direcciones locales o de red privada, y la descarga de CVs no permite salir de su carpeta.
+- **Seguridad básica**: el servidor solo escucha en `127.0.0.1` (salvo que prendas el acceso desde el celular, que pide código y rechaza nombres de host desconocidos), las claves viven en `.env` (fuera de Git), la auditoría se niega a abrir direcciones locales o de red privada, y la descarga de CVs no permite salir de su carpeta.
 
 ## Subirlo a GitHub como proyecto de portfolio
 

@@ -47,13 +47,19 @@ button, input, select, textarea { font: inherit; color: inherit; }
   background: var(--sol); color: var(--tinta); border-radius: 50% 50% 50% 6px;
   font: 800 22px/1 var(--display);
 }
+.tabs { display: flex; flex-direction: column; gap: 4px; }
 .rail-link {
+  display: flex; align-items: center; gap: 10px;
   text-align: left; background: none; border: 0; color: inherit;
   padding: 10px 12px; border-radius: 6px; cursor: pointer; font-size: 15px;
   border-left: 3px solid transparent;
 }
 .rail-link:hover { background: rgba(255, 255, 255, 0.07); }
 .rail-link.is-on { background: rgba(95, 168, 211, 0.18); border-left-color: var(--celeste); font-weight: 700; }
+.tab-icon { display: flex; opacity: 0.85; }
+.tab-icon svg { width: 20px; height: 20px; }
+.tab-short { display: none; }
+.back-btn { display: none; }
 .rail-foot { margin-top: auto; font-size: 13px; line-height: 1.4; }
 .rail-foot .warn { color: var(--sol-claro); margin: 0 0 12px; }
 .busy { display: flex; gap: 8px; align-items: flex-start; margin: 0; }
@@ -173,21 +179,95 @@ legend { font: 700 15px var(--display); padding: 0 6px; }
 fieldset.danger { margin: 18px 0; border-color: var(--rojo-claro); }
 .check { flex-direction: row; align-items: baseline; gap: 10px; color: var(--tinta); padding: 4px 0; }
 
+/* ---------- Acceso desde el celular ---------- */
+.splash, .gate { min-height: 100%; display: grid; place-items: center; padding: 24px 18px; }
+.splash .brand-mark { animation: pulse 1.2s ease-in-out infinite; }
+.gate-card { width: 100%; max-width: 380px; background: var(--hoja); border: 1.5px solid var(--linea); border-radius: 14px; padding: 28px 24px; }
+.gate-card h1 { margin: 14px 0 8px; }
+.brand-mark.big { width: 56px; height: 56px; font-size: 32px; }
+.code-input { font: 700 22px/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; text-align: center; padding: 12px; }
+.btn.wide { width: 100%; justify-content: center; padding: 12px 16px; }
+fieldset.phone { margin: 0 0 18px; }
+.phone-grid { display: grid; grid-template-columns: 180px 1fr; gap: 20px; align-items: start; }
+.qr { background: #fff; border: 1.5px solid var(--linea); border-radius: 10px; padding: 8px; }
+.qr svg { display: block; width: 100%; height: auto; }
+.steps { margin: 0 0 8px; padding-left: 20px; }
+.steps li { margin: 4px 0; }
+.code-show { font-family: ui-monospace, Menlo, Consolas, monospace; letter-spacing: 0.06em; background: var(--sol-claro); padding: 1px 6px; border-radius: 4px; }
+
 /* ---------- Pantallas chicas ---------- */
 @media (max-width: 980px) {
   .split { grid-template-columns: 1fr; }
-  .list { max-height: 50vh; }
+  .list { max-height: none; }
+  /* Lista y detalle se turnan: al tocar un aviso se ve solo el detalle, con "Volver". */
+  .split.has-detail .list { display: none; }
+  .split:not(.has-detail) .detail { display: none; }
+  .view:has(.split.has-detail) > :not(.split) { display: none; }
+  .back-btn {
+    display: inline-flex; align-items: center; gap: 6px; margin: 0 0 12px; padding: 10px 2px;
+    background: none; border: 0; color: #1d5f8c; font-weight: 700; cursor: pointer; min-height: 44px;
+  }
 }
 @media (max-width: 720px) {
-  .shell { grid-template-columns: 1fr; }
-  .rail { position: static; height: auto; flex-direction: row; flex-wrap: wrap; align-items: center; padding: 12px; }
-  .brand { margin: 0 12px 0 0; }
-  .rail-foot { width: 100%; margin-top: 8px; }
-  .stage { padding: 20px 16px 48px; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { -webkit-tap-highlight-color: transparent; }
+  .shell { display: block; }
+  /* Arriba: marca y estado. Abajo: las secciones, como en cualquier app. */
+  .rail {
+    position: sticky; top: 0; z-index: 5; height: auto; flex-direction: row; align-items: center; gap: 12px;
+    padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  }
+  .brand { margin: 0; font-size: 17px; }
+  .brand br { display: none; }
+  .brand-mark { width: 32px; height: 32px; font-size: 19px; }
+  .rail-foot { margin: 0 0 0 auto; min-width: 0; text-align: right; }
+  .rail-foot .warn { display: none; }
+  .busy { font-size: 12px; justify-content: flex-end; }
+  .tabs {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 10;
+    flex-direction: row; gap: 0; background: var(--tinta);
+    padding: 6px 6px calc(6px + env(safe-area-inset-bottom));
+    box-shadow: 0 -2px 12px rgba(20, 39, 61, 0.18);
+  }
+  .rail-link {
+    flex: 1; flex-direction: column; gap: 2px; justify-content: center; min-height: 52px;
+    padding: 6px 2px; border-left: 0; border-radius: 10px; font-size: 12px; text-align: center;
+  }
+  .rail-link.is-on { background: rgba(95, 168, 211, 0.22); color: #fff; }
+  .rail-link.is-on .tab-icon { opacity: 1; color: var(--sol); }
+  .tab-icon svg { width: 24px; height: 24px; }
+  .tab-long { display: none; }
+  .tab-short { display: inline; }
+  .stage { padding: 18px 14px calc(96px + env(safe-area-inset-bottom)); }
+  h1 { font-size: 28px; }
+  .view-head { margin-bottom: 14px; gap: 14px; }
+  .head-actions { width: 100%; flex-direction: column-reverse; }
+  .head-actions .btn { width: 100%; justify-content: center; min-height: 46px; }
+  .filters { gap: 12px; }
+  .filters > label { flex: 1 1 100%; }
+  /* 16px evita que el iPhone haga zoom al tocar un campo. */
+  input, select, textarea { font-size: 16px; padding: 10px 12px; }
+  .row { padding: 12px; gap: 10px; min-height: 64px; }
+  .row-sub { white-space: normal; }
   .two { grid-template-columns: 1fr; }
-  .sheet { padding: 18px; }
-  .dial { width: 88px; height: 88px; }
-  .dial-num { font-size: 42px; }
+  .sheet { padding: 18px 16px; border-radius: 12px; }
+  .sheet-head { gap: 14px; align-items: start; }
+  .dial { width: 80px; height: 80px; border-radius: 14px; }
+  .dial-num { font-size: 38px; }
+  .dial-label { font-size: 11px; text-align: center; }
+  h2 { font-size: 20px; }
+  .summary { font-size: 16px; }
+  .facts { grid-template-columns: 1fr 1fr; }
+  .facts div + div { border-left: 0; }
+  .facts div:nth-child(even) { border-left: 1.5px solid var(--linea); }
+  .facts div:nth-child(n + 3) { border-top: 1.5px solid var(--linea); }
+  .actions { flex-direction: column; }
+  .actions .btn { width: 100%; justify-content: center; min-height: 46px; }
+  .chip { padding: 9px 14px; min-height: 40px; }
+  .btn.small { padding: 9px 14px; }
+  .phone-grid { grid-template-columns: 1fr; }
+  .qr { max-width: 220px; }
+  fieldset { padding: 12px 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pulse { animation: none; }

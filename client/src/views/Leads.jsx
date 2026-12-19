@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api, enc } from '../api.js';
+import { useBackToClose } from '../useBack.js';
 
 const STATUSES = ['nuevo', 'contactado', 'respondió', 'cliente', 'descartado'];
 const tone = (s) => (s == null ? 'none' : s >= 60 ? 'high' : s >= 30 ? 'mid' : 'low');
@@ -9,6 +10,9 @@ export default function Leads({ status, onChange }) {
   const [filterStatus, setFilterStatus] = useState('');
   const [queries, setQueries] = useState('');
   const [selectedId, setSelectedId] = useState(null);
+  const select = (id) => { setSelectedId(id); if (window.matchMedia('(max-width: 980px)').matches) window.scrollTo(0, 0); };
+  const closeDetail = useCallback(() => setSelectedId(null), []);
+  useBackToClose(Boolean(selectedId), closeDetail);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
 
@@ -43,7 +47,7 @@ export default function Leads({ status, onChange }) {
       </header>
 
       {error && <p className="error" role="alert">{error}</p>}
-      {adding && <ManualLead onDone={(l) => { setAdding(false); load(); setSelectedId(l.id); }} />}
+      {adding && <ManualLead onDone={(l) => { setAdding(false); load(); select(l.id); }} />}
 
       <div className="panel search-panel">
         <label className="block">Qué buscar en Google Maps (una búsqueda por línea)
@@ -65,11 +69,11 @@ export default function Leads({ status, onChange }) {
         </label>
       </div>
 
-      <div className="split">
+      <div className={`split ${selected ? 'has-detail' : ''}`}>
         <ul className="list" aria-label="Negocios">
           {leads.map((l) => (
             <li key={l.id}>
-              <button className={`row ${selectedId === l.id ? 'is-on' : ''}`} onClick={() => setSelectedId(l.id)}>
+              <button className={`row ${selectedId === l.id ? 'is-on' : ''}`} onClick={() => select(l.id)}>
                 <span className={`score score-${tone(l.opportunity)}`}>{l.opportunity ?? '–'}</span>
                 <span className="row-main">
                   <span className="row-title">{l.name}</span>
@@ -82,6 +86,7 @@ export default function Leads({ status, onChange }) {
           {!leads.length && <li className="empty">Todavía no hay negocios. Buscá en Google Maps o agregá uno a mano.</li>}
         </ul>
         <div className="detail">
+          {selected && <button className="back-btn" onClick={closeDetail}>← Volver a la lista</button>}
           {selected ? <LeadDetail key={selected.id} lead={selected} onUpdate={load} ai={status?.ai} /> : <p className="empty">Elegí un negocio para ver la auditoría y escribir la propuesta.</p>}
         </div>
       </div>
@@ -101,7 +106,7 @@ function LeadDetail({ lead, onUpdate, ai }) {
     setBusy(label); setMsg('');
     try { await fn(); onUpdate(); } catch (e) { setMsg(e.message); } finally { setBusy(''); }
   };
-  const copy = (text) => navigator.clipboard.writeText(text).then(() => setMsg('Copiado.'));
+  const copy = (text) => copyText(text).then(() => setMsg('Copiado.')).catch(() => setMsg('No pude copiar: mantené apretado el texto para copiarlo.'));
 
   return (
     <article className="sheet">
@@ -188,4 +193,17 @@ function ManualLead({ onDone }) {
       <button className="btn primary" disabled={busy}>{busy ? 'Auditando…' : 'Guardar y auditar'}</button>
     </form>
   );
+}
+
+// En el celular por Wi-Fi (http) el portapapeles moderno no está disponible: se usa el método viejo.
+function copyText(text) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(text);
+  return new Promise((resolve, reject) => {
+    const t = document.createElement('textarea');
+    t.value = text; t.setAttribute('readonly', ''); t.style.position = 'fixed'; t.style.opacity = '0';
+    document.body.appendChild(t); t.select(); t.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
+    t.remove();
+    ok ? resolve() : reject(new Error('copy'));
+  });
 }

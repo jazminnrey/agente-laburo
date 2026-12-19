@@ -10,24 +10,43 @@ import { tailorCV, renderPDF } from './jobs/cv.js';
 import { runLeadSearch, auditOne, proposalFor, leadState } from './leads/pipeline.js';
 import { dedupeKey } from './util.js';
 import { checkInbox, inboxDir, receiveItems } from './jobs/inbox.js';
+import { mobileEnabled, listenHost, allowedHost, allowedOrigin, isAuthed, isLocal, login, logout, mobileInfo, printMobileHelp } from './mobile.js';
 
 const app = express();
+const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(400).json({ error: e.message }));
 app.use(express.json({ limit: '3mb' }));
+
+// Solo se responde a los nombres de tu compu (bloquea páginas web que intenten hacerse pasar por ella).
+app.use((req, res, next) => {
+  if (!allowedHost(req.get('host'))) return res.status(403).json({ error: 'Pedido rechazado: dirección desconocida.' });
+  next();
+});
 
 // Solo el propio dashboard puede cambiar datos: si un pedido viene desde otra página web abierta en tu navegador, se rechaza.
 app.use((req, res, next) => {
   if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return next();
   const origin = req.get('origin');
-  if (origin && !/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin)) {
+  if (origin && !allowedOrigin(origin, req.get('host'))) {
     return res.status(403).json({ error: 'Pedido rechazado: viene de otro sitio.' });
   }
   next();
 });
 
+// ---------- Acceso desde el celular ----------
+app.get('/api/session', (req, res) => res.json({ ok: isAuthed(req), local: isLocal(req), mobile: mobileEnabled }));
+app.post('/api/login', login);
+app.post('/api/logout', logout);
+// Desde tu compu, sin código. Desde cualquier otro aparato, solo con la cookie del código.
+app.use('/api', (req, res, next) => (isAuthed(req) ? next() : res.status(401).json({ error: 'Falta el código de acceso.' })));
+// El código y el QR solo se muestran en la compu.
+app.get('/api/mobile', wrap(async (req, res) => {
+  if (!isLocal(req)) return res.status(403).json({ error: 'Esto solo se ve desde la compu.' });
+  res.json(await mobileInfo());
+}));
+
 const JOB_STATUSES = ['nuevo', 'me interesa', 'postulada', 'entrevista', 'descartado'];
 const LEAD_STATUSES = ['nuevo', 'contactado', 'respondió', 'cliente', 'descartado'];
 
-const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(400).json({ error: e.message }));
 const jobOut = (j) => j && ({ ...j, analysis: parseJSON(j.analysis) });
 const leadOut = (l) => l && ({ ...l, audit: parseJSON(l.audit), proposal: parseJSON(l.proposal) });
 
@@ -208,10 +227,11 @@ if (cron.validate(config.cron)) {
   });
 }
 
-// Solo escucha en tu compu (127.0.0.1): nadie de tu red puede entrar.
-app.listen(config.port, '127.0.0.1', () => {
+// Sin ACCESO_CELULAR solo escucha en tu compu (127.0.0.1): nadie de tu red puede entrar.
+app.listen(config.port, listenHost, () => {
   console.log(`\n  Laburo Agent corriendo en http://localhost:${config.port}`);
   console.log(`  IA: ${hasAI() ? 'activada' : 'sin API key (puntaje por palabras clave)'} · Google Places: ${hasPlaces() ? 'activado' : 'sin clave'}`);
   console.log(`  Búsqueda automática: "${config.cron}"`);
   console.log(`  Bandeja de entrada: ${inboxDir}\n`);
+  printMobileHelp().catch(() => {});
 });
