@@ -1,5 +1,8 @@
 import { db, getSettings, now, startRun, finishRun, parseJSON } from '../db.js';
 import { searchPlaces } from './places.js';
+import { searchOSM } from './osm.js';
+import { hasPlaces } from '../config.js';
+import { sleep } from '../util.js';
 import { auditSite } from './audit.js';
 import { draftProposal } from './proposal.js';
 
@@ -26,7 +29,9 @@ export async function runLeadSearch(queries) {
     for (const q of list) {
       leadState.step = `Buscando "${q}"…`;
       try {
-        const places = await searchPlaces(q, settings.leadsPerQuery);
+        // Con clave de Google se usa Google Maps; sin clave, OpenStreetMap (gratis).
+        const places = hasPlaces() ? await searchPlaces(q, settings.leadsPerQuery) : await searchOSM(q, settings.leadsPerQuery);
+        if (!hasPlaces()) await sleep(1500); // no saturar los servidores gratis de OpenStreetMap
         for (const p of places) {
           const r = await insertLead({ ...p, search_query: q, created_at: now() });
           if (r.changes) summary.nuevos += 1;

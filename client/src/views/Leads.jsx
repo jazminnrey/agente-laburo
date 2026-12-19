@@ -50,13 +50,13 @@ export default function Leads({ status, onChange }) {
       {adding && <ManualLead onDone={(l) => { setAdding(false); load(); select(l.id); }} />}
 
       <div className="panel search-panel">
-        <label className="block">Qué buscar en Google Maps (una búsqueda por línea)
+        <label className="block">Qué buscar: rubro y ciudad (una búsqueda por línea)
           <textarea rows="3" value={queries} onChange={(e) => setQueries(e.target.value)} placeholder="tienda de ropa en Córdoba, Argentina" />
         </label>
         <div className="row-actions">
-          <button className="btn primary" onClick={run} disabled={running || !status?.places}>{running ? 'Buscando y auditando…' : 'Buscar negocios y auditar sus webs'}</button>
-          {!status?.places && <span className="hint">Necesitás GOOGLE_API_KEY en el .env. Mientras tanto, podés agregar negocios a mano.</span>}
-          {status?.places && <span className="hint">Cada búsqueda usa crédito de Google (tiene un cupo mensual gratis).</span>}
+          <button className="btn primary" onClick={run} disabled={running || !status}>{running ? 'Buscando y auditando…' : 'Buscar negocios y auditar sus webs'}</button>
+          {status && !status.places && <span className="hint">Busca en OpenStreetMap (gratis). Escribí rubro y ciudad, por ejemplo "peluquería en Villa María, Córdoba". Tiene menos negocios que Google Maps.</span>}
+          {status?.places && <span className="hint">Busca en Google Maps. Cada búsqueda usa crédito de Google (tiene un cupo mensual gratis).</span>}
         </div>
       </div>
 
@@ -83,7 +83,7 @@ export default function Leads({ status, onChange }) {
               </button>
             </li>
           ))}
-          {!leads.length && <li className="empty">Todavía no hay negocios. Buscá en Google Maps o agregá uno a mano.</li>}
+          {!leads.length && <li className="empty">Todavía no hay negocios. Buscá por rubro y ciudad, o agregá uno a mano.</li>}
         </ul>
         <div className="detail">
           {selected && <button className="back-btn" onClick={closeDetail}>← Volver a la lista</button>}
@@ -120,7 +120,8 @@ function LeadDetail({ lead, onUpdate, ai }) {
           <p className="meta">{lead.address}</p>
           <p className="meta">
             {lead.website ? <a href={lead.website} target="_blank" rel="noreferrer noopener">Ver su web</a> : 'No tiene web'}
-            {lead.maps_url && <> / <a href={lead.maps_url} target="_blank" rel="noreferrer noopener">Google Maps</a></>}
+            {lead.maps_url && <> / <a href={lead.maps_url} target="_blank" rel="noreferrer noopener">{lead.maps_url.includes('openstreetmap') ? 'Ver en el mapa' : 'Google Maps'}</a></>}
+            {!lead.website && <> / <a href={`https://www.google.com/search?q=${enc(`${lead.name} ${lead.address || ''}`)}`} target="_blank" rel="noreferrer noopener">Buscarlo en Google</a></>}
             {lead.rating != null && ` / ${lead.rating} estrellas (${lead.reviews} reseñas)`}
             {lead.phone && ` / ${lead.phone}`}
           </p>

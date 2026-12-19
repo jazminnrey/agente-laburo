@@ -61,7 +61,7 @@ app.get('/api/status', wrap(async (req, res) => {
   const lastRuns = (await db.all('SELECT * FROM runs ORDER BY id DESC LIMIT 10')).map((r) => ({ ...r, summary: parseJSON(r.summary) }));
   const counts = Object.fromEntries((await db.all('SELECT status, COUNT(*) n FROM jobs GROUP BY status')).map((r) => [r.status, r.n]));
   res.json({
-    ai: hasAI(), places: hasPlaces(), cron: cloud ? 'todos los días a las 8 (la dispara GitHub)' : config.cron,
+    ai: hasAI(), places: hasPlaces(), leadsSource: hasPlaces() ? 'Google Maps' : 'OpenStreetMap', cron: cloud ? 'todos los días a las 8 (la dispara GitHub)' : config.cron,
     jobs: { running: state.running, step: state.step, lastError: state.lastError, counts },
     leads: { running: leadState.running, step: leadState.step },
     lastRuns,
