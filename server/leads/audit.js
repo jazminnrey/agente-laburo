@@ -22,7 +22,7 @@ export async function auditSite(url) {
   let opportunity = 0;
 
   if (!url) {
-    return { facts: { url: null }, findings: ['No tiene sitio web cargado en Google: oportunidad de crear uno desde cero.'], opportunity: 90 };
+    return { facts: { url: null }, findings: ['No encontré web cargada en el mapa: puede ser una oportunidad de crear una desde cero (antes de escribirle, fijate en Google o Instagram si tiene).'], opportunity: 90 };
   }
 
   // Solo webs públicas: nada de direcciones locales o de red privada.

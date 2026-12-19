@@ -173,6 +173,9 @@ Las fuentes remotas (GetOnBoard, Remotive, RemoteOK) solo guardan avisos abierto
 
 ## La parte de clientes (agencia)
 
+**Sin clave de Google, busca gratis en OpenStreetMap.** Escribí rubro y ciudad (por ejemplo, "peluquería en Villa María, Córdoba") y trae los negocios de ese rubro en esa ciudad, primero los que no tienen web cargada. Tiene menos negocios que Google Maps y casi nunca teléfono o reseñas; antes de escribirle a uno "sin web", fijate en Google o Instagram si tiene. Si cargás una clave de Google (abajo), pasa a usar Google Maps.
+
+
 Necesita una clave de Google Cloud:
 
 1. Entrá a https://console.cloud.google.com y creá un proyecto.

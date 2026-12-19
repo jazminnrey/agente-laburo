@@ -84,7 +84,7 @@ export default function Settings({ status }) {
             <input type="number" min="1" max="100" value={s.maxComputrabajoDetails} onChange={(e) => setS({ ...s, maxComputrabajoDetails: e.target.value })} />
           </label>
         </div>
-        <label className="block">Búsquedas de clientes en Google Maps (una por línea)
+        <label className="block">Búsquedas de clientes: rubro y ciudad (una por línea)
           <textarea rows="4" value={s.leadText} onChange={(e) => setS({ ...s, leadText: e.target.value })} />
         </label>
         <fieldset className="danger">
