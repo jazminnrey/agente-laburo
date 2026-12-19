@@ -15,7 +15,7 @@ import crypto from 'node:crypto';
 import { config } from '../config.js';
 import { db, now, getSettings, startRun, finishRun } from '../db.js';
 import { dedupeKey } from '../util.js';
-import { analyzePending, state } from './pipeline.js';
+import { analyzePending, insertJob, state } from './pipeline.js';
 
 export const inboxDir = path.join(config.dataDir, 'inbox');
 const doneDir = path.join(inboxDir, 'procesados');
@@ -46,22 +46,20 @@ function normalizeItem(raw) {
   };
 }
 
-const insertJob = db.prepare(`INSERT OR IGNORE INTO jobs
-  (id, source, title, company, location, remote, url, description, published_at, fetched_at, dedupe_key)
-  VALUES (@id, @source, @title, @company, @location, @remote, @url, @description, @published_at, @fetched_at, @dedupe_key)`);
 
 // Guarda una lista de avisos (del formato de arriba) y cuenta nuevos, repetidos e inválidos en `summary`.
-export function importItems(items, summary, exclude = new RegExp(getSettings().excludeTitle, 'i')) {
+export async function importItems(items, summary, exclude) {
+  exclude ||= new RegExp((await getSettings()).excludeTitle, 'i');
   for (const raw of items.slice(0, MAX_ITEMS)) {
     const job = raw && typeof raw === 'object' ? normalizeItem(raw) : null;
     if (!job) { summary.invalidos += 1; continue; }
     const key = dedupeKey(job.title, job.company);
-    const dup = db.prepare('SELECT 1 FROM jobs WHERE id = ? OR dedupe_key = ?').get(job.id, key);
+    const dup = await db.get('SELECT 1 FROM jobs WHERE id = ? OR dedupe_key = ?', job.id, key);
     if (dup) { summary.repetidos += 1; continue; }
-    insertJob.run({ ...job, fetched_at: now(), dedupe_key: key });
+    await insertJob({ ...job, fetched_at: now(), dedupe_key: key });
     if (exclude.test(job.title)) {
-      db.prepare("UPDATE jobs SET status = 'descartado', score = 0, analysis = ? WHERE id = ?")
-        .run(JSON.stringify({ resumen: 'Descartado automáticamente: el título pide seniority alta.', metodo: 'filtro' }), job.id);
+      await db.run("UPDATE jobs SET status = 'descartado', score = 0, analysis = ? WHERE id = ?",
+        JSON.stringify({ resumen: 'Descartado automáticamente: el título pide seniority alta.', metodo: 'filtro' }), job.id);
     }
     summary.nuevos += 1;
   }
@@ -71,14 +69,14 @@ export function importItems(items, summary, exclude = new RegExp(getSettings().e
 // Lo mismo que un archivo de la bandeja, pero recibido directo por la API (POST /api/inbox).
 export async function receiveItems(items) {
   if (!Array.isArray(items)) throw new Error('Mandá {"avisos": [...]}');
-  const runId = startRun('bandeja');
+  const runId = await startRun('bandeja');
   const summary = { archivos: ['(recibido por la API)'], nuevos: 0, repetidos: 0, invalidos: 0, analizados: 0, errores: [] };
   try {
-    importItems(items, summary);
-    summary.analizados = await analyzePending(getSettings().maxAnalyzePerRun, summary.errores);
+    await importItems(items, summary);
+    summary.analizados = await analyzePending((await getSettings()).maxAnalyzePerRun, summary.errores);
     return summary;
   } finally {
-    finishRun(runId, summary);
+    await finishRun(runId, summary).catch((e) => console.error('[bandeja]', e.message));
   }
 }
 
@@ -89,10 +87,11 @@ export async function checkInbox() {
   const files = fs.readdirSync(inboxDir).filter((f) => f.toLowerCase().endsWith('.json'));
   if (!files.length) return null;
   checking = true;
-  const runId = startRun('bandeja');
+  let runId = null;
   const summary = { archivos: files, nuevos: 0, repetidos: 0, invalidos: 0, analizados: 0, errores: [] };
   try {
-    const exclude = new RegExp(getSettings().excludeTitle, 'i');
+    runId = await startRun('bandeja');
+    const exclude = new RegExp((await getSettings()).excludeTitle, 'i');
     for (const file of files) {
       const full = path.join(inboxDir, file);
       try {
@@ -100,17 +99,17 @@ export async function checkInbox() {
         const data = JSON.parse(fs.readFileSync(full, 'utf8'));
         const items = Array.isArray(data) ? data : data.avisos || data.jobs || [];
         if (!Array.isArray(items)) throw new Error('No encontré la lista "avisos".');
-        importItems(items, summary, exclude);
+        await importItems(items, summary, exclude);
         fs.renameSync(full, path.join(doneDir, `${Date.now()}-${file}`));
       } catch (e) {
         summary.errores.push(`${file}: ${e.message}`);
         fs.renameSync(full, path.join(errDir, `${Date.now()}-${file}`));
       }
     }
-    summary.analizados = await analyzePending(getSettings().maxAnalyzePerRun, summary.errores);
+    summary.analizados = await analyzePending((await getSettings()).maxAnalyzePerRun, summary.errores);
     return summary;
   } finally {
-    finishRun(runId, summary);
+    if (runId) await finishRun(runId, summary).catch((e) => console.error('[bandeja]', e.message));
     checking = false;
   }
 }

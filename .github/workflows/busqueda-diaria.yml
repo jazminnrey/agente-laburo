@@ -1,0 +1,49 @@
+# Búsqueda diaria del agente subido a Render.
+# En el plan gratis de Render la app se duerme cuando nadie la usa, así que su reloj interno no sirve:
+# GitHub la despierta todos los días a las 8:00 (hora de Argentina) y le pide que busque avisos.
+# Necesita dos secretos del repo (Settings → Secrets and variables → Actions):
+#   AGENTE_URL      la dirección de Render, por ejemplo https://laburo-agent.onrender.com
+#   CODIGO_CELULAR  el mismo código de acceso que cargaste en Render
+name: Búsqueda diaria
+
+on:
+  schedule:
+    - cron: '0 11 * * *' # 11:00 UTC = 8:00 en Argentina
+  workflow_dispatch: # para probarla a mano desde la pestaña Actions
+
+permissions: {}
+
+jobs:
+  buscar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Despertar el agente y buscar avisos
+        env:
+          URL: ${{ secrets.AGENTE_URL }}
+          CODIGO: ${{ secrets.CODIGO_CELULAR }}
+        run: |
+          if [ -z "$URL" ] || [ -z "$CODIGO" ]; then
+            echo "Faltan los secretos AGENTE_URL y CODIGO_CELULAR. No hago nada."
+            exit 0
+          fi
+          URL="${URL%/}"
+          AUTH="Authorization: Bearer $CODIGO"
+
+          echo "Despertando el agente (puede tardar un minuto)…"
+          curl -fsS --retry 6 --retry-delay 20 --retry-all-errors --max-time 120 "$URL/api/health" > /dev/null
+
+          code=$(curl -sS -o /tmp/run.json -w '%{http_code}' -X POST -H "$AUTH" --max-time 60 "$URL/api/jobs/run")
+          cat /tmp/run.json; echo
+          if [ "$code" != "200" ] && [ "$code" != "409" ]; then echo "El agente respondió $code"; exit 1; fi
+
+          # Mientras busca, le seguimos hablando para que no se duerma a mitad de camino.
+          for i in $(seq 1 50); do
+            sleep 30
+            running=$(curl -fsS -H "$AUTH" --max-time 60 "$URL/api/status" | jq -r '.jobs.running')
+            echo "Buscando… ($i)"
+            [ "$running" = "false" ] && break
+          done
+
+          curl -fsS -H "$AUTH" --max-time 60 "$URL/api/status" \
+            | jq '.lastRuns | map(select(.kind == "empleos")) | .[0].summary'

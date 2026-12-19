@@ -55,6 +55,7 @@ export default function Settings({ status }) {
       {msg && <p className="note" role="status">{msg}</p>}
 
       <div className="settings">
+        <MobileAccess />
         <fieldset>
           <legend>Dónde buscar</legend>
           {SOURCES.map(([id, label, hint]) => (
@@ -99,5 +100,56 @@ export default function Settings({ status }) {
         </label>
       </div>
     </section>
+  );
+}
+
+function MobileAccess() {
+  const [info, setInfo] = useState(null);
+  const [fromPhone, setFromPhone] = useState(false);
+
+  useEffect(() => {
+    api.get('/api/session').then((ses) => {
+      if (!ses.local) { setFromPhone(ses.mobile); return; }
+      api.get('/api/mobile').then(setInfo).catch(() => {});
+    }).catch(() => {});
+  }, []);
+
+  if (fromPhone) {
+    return (
+      <fieldset className="phone">
+        <legend>Este aparato</legend>
+        <p className="hint">Si perdés o prestás este aparato, cerrá la sesión acá. Para sacar a todos los aparatos de una, cambiá el código de acceso.</p>
+        <button className="btn ghost" onClick={async () => { await api.post('/api/logout'); location.reload(); }}>Cerrar sesión en este aparato</button>
+      </fieldset>
+    );
+  }
+  if (!info) return null;
+
+  return (
+    <fieldset className="phone">
+      <legend>Usar desde el celular</legend>
+      {!info.enabled ? (
+        <>
+          <p className="hint">Para abrir el agente desde el celular (con el mismo Wi-Fi), agregá esta línea al archivo <code>.env</code> y volvé a prender el agente:</p>
+          <pre className="draft">ACCESO_CELULAR=si</pre>
+        </>
+      ) : !info.urls.length ? (
+        <p className="hint">El acceso está prendido, pero no encontré la compu en una red de casa. ¿Está conectada al Wi-Fi?</p>
+      ) : (
+        <div className="phone-grid">
+          {/* SVG generado por el propio servidor (librería qrcode), no viene de afuera. */}
+          <div className="qr" role="img" aria-label="Código QR para abrir el agente en el celular" dangerouslySetInnerHTML={{ __html: info.qr }} />
+          <div>
+            <ol className="steps">
+              <li>Con el celular en el mismo Wi-Fi, escaneá el QR con la cámara.</li>
+              <li>O abrí <strong>{info.urls[0]}</strong> y escribí el código <strong className="code-show">{info.code}</strong></li>
+              <li>Para tenerlo como app: en iPhone, Compartir → <em>Agregar a inicio</em>. En Android, menú ⋮ → <em>Agregar a la pantalla principal</em>.</li>
+            </ol>
+            <p className="hint">La compu tiene que estar prendida con el agente corriendo. Si Windows pregunta si dejás que Node.js use la red, aceptá solo para <em>redes privadas</em>.</p>
+            {info.urls.length > 1 && <p className="hint">Otras direcciones de esta compu: {info.urls.slice(1).join(', ')}</p>}
+          </div>
+        </div>
+      )}
+    </fieldset>
   );
 }

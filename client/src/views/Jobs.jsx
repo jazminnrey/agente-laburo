@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback } from 'react';
 import { api, enc } from '../api.js';
+import { useBackToClose } from '../useBack.js';
 
 const STATUSES = ['nuevo', 'me interesa', 'postulada', 'entrevista', 'descartado'];
 const SOURCE_NAMES = { getonboard: 'GetOnBoard', remotive: 'Remotive', remoteok: 'RemoteOK', computrabajo: 'Computrabajo', manual: 'Cargado a mano', linkedin: 'LinkedIn', bumeran: 'Bumeran', zonajobs: 'ZonaJobs', indeed: 'Indeed', glassdoor: 'Glassdoor', otra: 'Otra fuente' };
@@ -10,6 +11,9 @@ export default function Jobs({ status, onChange }) {
   const [jobs, setJobs] = useState([]);
   const [filter, setFilter] = useState({ status: '', minScore: 0, q: '' });
   const [selectedId, setSelectedId] = useState(null);
+  const select = (id) => { setSelectedId(id); if (window.matchMedia('(max-width: 980px)').matches) window.scrollTo(0, 0); };
+  const closeDetail = useCallback(() => setSelectedId(null), []);
+  useBackToClose(Boolean(selectedId), closeDetail);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState('');
 
@@ -57,7 +61,7 @@ export default function Jobs({ status, onChange }) {
         </details>
       )}
 
-      {adding && <ManualJob onDone={(j) => { setAdding(false); load(); setSelectedId(j.id); }} />}
+      {adding && <ManualJob onDone={(j) => { setAdding(false); load(); select(j.id); }} />}
 
       <div className="filters">
         <label>Estado
@@ -74,11 +78,11 @@ export default function Jobs({ status, onChange }) {
         </label>
       </div>
 
-      <div className="split">
+      <div className={`split ${selected ? 'has-detail' : ''}`}>
         <ul className="list" aria-label="Avisos">
           {jobs.map((j) => (
             <li key={j.id}>
-              <button className={`row ${selectedId === j.id ? 'is-on' : ''}`} onClick={() => setSelectedId(j.id)}>
+              <button className={`row ${selectedId === j.id ? 'is-on' : ''}`} onClick={() => select(j.id)}>
                 <span className={`score score-${tone(j.score)}`}>{j.score ?? '–'}</span>
                 <span className="row-main">
                   <span className="row-title">{j.title}</span>
@@ -91,6 +95,7 @@ export default function Jobs({ status, onChange }) {
           {!jobs.length && <li className="empty">Nada con estos filtros.</li>}
         </ul>
         <div className="detail">
+          {selected && <button className="back-btn" onClick={closeDetail}>← Volver a la lista</button>}
           {selected ? <JobDetail key={selected.id} job={selected} onUpdate={load} ai={status?.ai} /> : <p className="empty">Elegí un aviso para ver de qué va, qué te falta y armar el CV.</p>}
         </div>
       </div>
