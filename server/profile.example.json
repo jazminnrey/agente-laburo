@@ -1,0 +1,162 @@
+{
+  "nombre": "Tu Nombre",
+  "contacto": {
+    "ubicacion": "Ciudad, País",
+    "telefono": "+54 ...",
+    "email": "tu@mail.com",
+    "linkedin": "linkedin.com/in/tu-usuario",
+    "github": "github.com/tu-usuario"
+  },
+  "busqueda": {
+    "jornada": "part time (también considera full time si encaja muy bien)",
+    "ubicacion": "Córdoba Capital presencial o híbrido; remoto desde Argentina, con preferencia por empresas del exterior",
+    "roles": [
+      "analista funcional",
+      "QA / tester",
+      "desarrolladora junior full stack",
+      "soporte IT",
+      "project management junior",
+      "pasantía o trainee de sistemas"
+    ],
+    "seniority": "junior / trainee / pasantía, sin experiencia laboral formal en IT"
+  },
+  "resumen": "Analista Universitaria de Sistemas (UTN, egreso diciembre 2026) y estudiante de 3er año de Ingeniería en Sistemas de Información. Experiencia en relevamiento y análisis de requerimientos, historias de usuario y criterios de aceptación, y modelado de procesos (BPMN, UML) en proyectos Scrum, donde fue Scrum Master junto a la Product Owner. Formación técnica en SQL, APIs REST, testing y desarrollo web full stack.",
+  "habilidades": {
+    "Análisis funcional": [
+      "relevamiento de requerimientos",
+      "especificación funcional",
+      "historias de usuario",
+      "criterios de aceptación",
+      "casos de uso",
+      "BPMN",
+      "diagramas de flujo",
+      "UML",
+      "reglas de negocio",
+      "documentación"
+    ],
+    "Metodologías ágiles": [
+      "Agile",
+      "Scrum",
+      "Scrum Master",
+      "sprint planning",
+      "refinamiento de backlog",
+      "gestión de prioridades",
+      "seguimiento de avances"
+    ],
+    "Testing y QA": [
+      "pruebas funcionales",
+      "testing de APIs con Postman",
+      "Jest",
+      "JUnit",
+      "pruebas unitarias"
+    ],
+    "Bases de datos": [
+      "SQL",
+      "PostgreSQL",
+      "SQLite",
+      "modelado relacional"
+    ],
+    "APIs e integración": [
+      "APIs REST",
+      "microservicios",
+      "API Gateway",
+      "JWT",
+      "Postman"
+    ],
+    "Desarrollo": [
+      "JavaScript",
+      "Java",
+      "Python",
+      "Node.js",
+      "Express",
+      "Spring Boot",
+      "JPA",
+      "React",
+      "HTML",
+      "CSS"
+    ],
+    "Herramientas": [
+      "Jira",
+      "Confluence",
+      "Git",
+      "GitHub",
+      "Docker",
+      "Claude"
+    ]
+  },
+  "proyectos": [
+    {
+      "nombre": "Vitto Club: sistema de fidelización de clientes",
+      "contexto": "Proyecto en equipo, Seminario Integrador (UTN)",
+      "stack": [
+        "Scrum",
+        "Jira",
+        "Node.js",
+        "Express",
+        "React",
+        "PostgreSQL"
+      ],
+      "hechos": [
+        "Scrum Master en el Sprint 2: facilitó sprint planning, daily, review y retrospectiva, y siguió el avance en Jira junto a la Product Owner.",
+        "Analizó e implementó más de 20 historias de usuario: recompensas, misiones, puntos, niveles, empleados y registro de clientes.",
+        "Tradujo las reglas de negocio del programa de fidelización a requerimientos funcionales y a un modelo de datos en PostgreSQL."
+      ]
+    },
+    {
+      "nombre": "PlanillaYa: gestión de una liga amateur",
+      "contexto": "Proyecto en equipo, Backend de Aplicaciones (UTN)",
+      "stack": [
+        "Java",
+        "Spring Boot",
+        "JPA",
+        "Docker",
+        "Postman"
+      ],
+      "hechos": [
+        "Diseñó una solución con arquitectura de microservicios y API Gateway como punto de entrada único.",
+        "Especificó y probó APIs REST con Postman; servicios contenerizados con Docker."
+      ]
+    },
+    {
+      "nombre": "Sistema de Gestión de Tutorías: aplicación web full stack",
+      "contexto": "Proyecto individual, Desarrollo de Software (UTN)",
+      "stack": [
+        "Node.js",
+        "Express",
+        "React",
+        "JWT",
+        "Jest"
+      ],
+      "hechos": [
+        "Desarrollo de punta a punta: requerimientos, diseño, implementación y pruebas con Jest."
+      ]
+    }
+  ],
+  "educacion": [
+    {
+      "titulo": "Analista Universitario de Sistemas (título intermedio)",
+      "detalle": "Universidad Tecnológica Nacional (UTN), Córdoba | Trabajo final aprobado | Egreso: diciembre 2026"
+    },
+    {
+      "titulo": "Ingeniería en Sistemas de Información",
+      "detalle": "Universidad Tecnológica Nacional (UTN), Córdoba | 3er año en curso | Graduación estimada: 2028"
+    }
+  ],
+  "seminario": "Seminario Integrador (UTN): diagnóstico de necesidades de información, reingeniería de procesos de negocio, documentación técnica y prueba de software.",
+  "formacion": [
+    "Diplomatura Universitaria en Project Management, ICARO (inscripta)",
+    "Curso de Gestión de Proyectos y Metodologías Ágiles, Santander (en curso)",
+    "Cursando Comunicación de Datos (redes), UTN"
+  ],
+  "blandas": [
+    "Comunicación con usuarios y equipos técnicos",
+    "Pensamiento analítico",
+    "Organización y priorización",
+    "Atención al detalle",
+    "Orientación a resultados"
+  ],
+  "idiomas": {
+    "Español": "nativo",
+    "Inglés": "intermedio"
+  }
+}

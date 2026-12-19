@@ -1,0 +1,156 @@
+# Laburo Agent
+
+Agente personal que hace dos cosas:
+
+1. **Busca laburo por vos.** Todos los días junta avisos de varias plataformas, descarta los que piden seniority alta, y con la IA de Claude te dice de qué va cada uno, cuánto encaja con tu perfil (de 0 a 100), qué cumplís, qué te falta y qué palabras clave busca el ATS. Con un clic te arma un **CV en PDF adaptado a ese aviso**, sin inventar nada que no esté en tu perfil.
+2. **Busca clientes para tu agencia web.** Encuentra negocios en Google Maps (por ejemplo, tiendas de ropa en Córdoba), **audita su web** (si es lenta en el celu, si no tiene HTTPS, si no tiene tienda online, si ni siquiera tiene web) y te escribe un **borrador de propuesta** personalizado para mandar vos, uno por uno.
+
+Todo se ve en un dashboard web que corre en tu compu.
+
+![Stack](https://img.shields.io/badge/stack-Node.js%20·%20Express%20·%20SQLite%20·%20React%20·%20Claude%20API-14273d)
+
+---
+
+## Qué necesitás
+
+- **Node.js 22.13 o más nuevo** (`node -v` para ver tu versión; se baja de nodejs.org). No hace falta Visual Studio ni compilar nada: la base de datos es la que trae Node.
+- **Una API key de Claude** (paga por uso). Se saca en https://console.anthropic.com → *API Keys*. Cargale un saldo chico para empezar.
+- **Opcional: una clave de Google Cloud** para la parte de clientes (ver más abajo).
+
+## Instalación (una sola vez)
+
+```bash
+cd laburo-agent
+npm run setup          # instala todo y compila el dashboard
+cp .env.example .env   # en Windows (PowerShell): Copy-Item .env.example .env
+```
+
+Abrí el archivo `.env` y pegá tu clave en `ANTHROPIC_API_KEY=`.
+
+## Usarlo
+
+```bash
+npm start
+```
+
+Abrí **http://localhost:3001** en el navegador.
+
+- **Empleos → Buscar avisos ahora** trae avisos nuevos. Después tocá cualquier aviso para ver el análisis y **Armar CV para este aviso**.
+- **Empleos → Cargar un aviso a mano**: para LinkedIn, Bumeran, Indeed o cualquier otro sitio. Copiás el texto del aviso, lo pegás y el agente lo analiza igual.
+- **Mi perfil**: es la única fuente de verdad. El agente nunca pone en un CV algo que no esté acá. Si aprendés algo nuevo, agregalo y los próximos CVs lo van a usar.
+- **Configuración**: palabras clave, búsquedas de Computrabajo, fuentes activas y límites de gasto.
+
+Mientras el agente esté prendido, busca solo todos los días a las 8:00 (se cambia con `CRON_SCHEDULE` en el `.env`).
+
+### Si la instalación falla en Windows
+
+- Si ves `EPERM: operation not permitted`, suele ser el antivirus o OneDrive bloqueando la carpeta. Cerrá VS Code y cualquier terminal abierta en la carpeta, borrá `node_modules` y `client\node_modules`, y corré `npm run setup` de nuevo. Si sigue, mové la carpeta fuera de `Descargas` (por ejemplo a `C:\proyectos\laburo-agent`).
+- En PowerShell, para copiar el archivo de claves: `Copy-Item .env.example .env`.
+
+### Modo desarrollo (si vas a tocar el código)
+
+```bash
+npm run dev
+```
+
+Levanta la API con recarga automática y el dashboard en http://localhost:5173.
+
+---
+
+## De dónde saca los avisos
+
+| Fuente | Cómo | Qué trae |
+|---|---|---|
+| GetOnBoard | API pública oficial | Tech en Latinoamérica, mucho remoto |
+| Remotive | API pública oficial | Remotos internacionales |
+| RemoteOK | API pública oficial | Remotos internacionales |
+| Computrabajo | Lee las páginas públicas, despacio | Argentina (Córdoba y resto) |
+| LinkedIn, Bumeran, Indeed, ZonaJobs | **Bandeja de entrada** (tarea programada de Claude) o a mano | Lo que veas ahí |
+
+¿Por qué LinkedIn y Bumeran van a mano? Porque sus condiciones de uso prohíben que un programa lea sus avisos, y si lo detectan te pueden bloquear la cuenta. Un truco útil: activá las alertas de empleo de LinkedIn y Bumeran por mail y pegá en el agente los avisos que te interesen.
+
+## Bandeja de entrada (para la tarea programada de Claude)
+
+El agente revisa cada minuto la carpeta `data/inbox/`. Cualquier archivo `.json` que aparezca ahí se importa, se analiza y después se mueve a `data/inbox/procesados/` (o a `data/inbox/con-errores/` si tenía un problema). Así, una tarea programada de Claude puede buscar en LinkedIn, Bumeran o Indeed desde tu navegador y dejarle los avisos al agente, sin que el agente entre a esos sitios.
+
+Formato del archivo:
+
+```json
+{
+  "avisos": [
+    {
+      "fuente": "linkedin",
+      "titulo": "Junior QA Analyst",
+      "empresa": "Empresa",
+      "ubicacion": "Córdoba (híbrido)",
+      "link": "https://www.linkedin.com/jobs/view/...",
+      "descripcion": "Texto completo del aviso"
+    }
+  ]
+}
+```
+
+`fuente` puede ser `linkedin`, `bumeran`, `zonajobs`, `indeed`, `computrabajo`, `getonboard`, `glassdoor` u `otra`. `titulo` y `descripcion` son obligatorios. Los avisos repetidos se ignoran.
+
+Computrabajo no tiene API: el agente lee las mismas páginas que ves en el navegador, con pausas entre cada una y pocos avisos por corrida. Si Computrabajo cambia su diseño, puede dejar de encontrar avisos; los selectores están en `server/jobs/sources/computrabajo.js`.
+
+## La parte de clientes (agencia)
+
+Necesita una clave de Google Cloud:
+
+1. Entrá a https://console.cloud.google.com y creá un proyecto.
+2. En *APIs y servicios → Biblioteca*, habilitá **Places API (New)** y **PageSpeed Insights API**.
+3. En *Credenciales*, creá una **clave de API** y restringila a esas dos APIs.
+4. Pegala en `GOOGLE_API_KEY=` en el `.env`.
+
+Google pide una tarjeta para activar la facturación, pero da un crédito mensual gratis que alcanza de sobra para este uso. Igual, la búsqueda de clientes **no corre sola**: solo cuando tocás el botón, para que controles el gasto.
+
+Sin clave de Google igual podés usar **Agregar un negocio a mano** (nombre y web): la auditoría propia funciona sin clave, y PageSpeed también funciona sin clave aunque con menos cupo.
+
+**Sobre el contacto con negocios:** el agente solo escribe borradores. Mandalos vos, de a uno, revisándolos antes. Escribirle a un negocio sobre su web está bien; mandar el mismo mensaje a cientos es spam (y te puede costar el dominio o la cuenta). Si un negocio te pide que no lo contactes más, marcalo como descartado. Guardá solo datos de contacto comerciales y públicos (Ley 25.326 de Protección de Datos Personales en Argentina; si algún día escribís a negocios de Europa, rige el GDPR).
+
+## Cuánto cuesta
+
+- Puntuar avisos usa el modelo rápido (Haiku): unos centavos de dólar por día con los límites por defecto (40 avisos por búsqueda).
+- Cada CV y cada propuesta usa el modelo más fuerte (Sonnet): también centavos cada uno.
+- Mirá tu consumo real en console.anthropic.com → *Usage*. Bajá `maxAnalyzePerRun` en Configuración si querés gastar menos.
+
+## Cómo está armado
+
+```
+laburo-agent/
+├── server/
+│   ├── index.js              API (Express) + tarea diaria (node-cron)
+│   ├── db.js                 Base SQLite en data/laburo.db
+│   ├── ai.js                 Cliente de la API de Claude con salida JSON estructurada
+│   ├── jobs/
+│   │   ├── sources/          Un archivo por plataforma (fácil de agregar más)
+│   │   ├── pipeline.js       Buscar → deduplicar → filtrar → analizar
+│   │   ├── inbox.js          Importa los avisos que llegan a data/inbox
+│   │   ├── analyze.js        Puntaje con IA (o por palabras clave si no hay API key)
+│   │   └── cv.js             CV adaptado + control anti-invención + PDF
+│   └── leads/
+│       ├── places.js         Google Places (Text Search)
+│       ├── audit.js          Chequeos propios + PageSpeed Insights
+│       └── proposal.js       Borrador de propuesta con IA
+├── client/                   Dashboard en React + Vite
+└── data/                     Tu perfil, la base y los CVs (no se sube a GitHub)
+```
+
+Decisiones que vale la pena contar en una entrevista:
+
+- **Salida estructurada**: la IA responde siempre con un JSON que cumple un esquema, así el dashboard nunca recibe texto suelto.
+- **Control anti-invención**: después de que la IA arma el CV, el código descarta cualquier habilidad que no esté en tu perfil, y el dashboard te avisa cuáles sacó.
+- **Gasto acotado**: filtro por título antes de llamar a la IA, deduplicación entre fuentes y un máximo de avisos por corrida.
+- **Seguridad básica**: el servidor solo escucha en `127.0.0.1`, las claves viven en `.env` (fuera de Git), la auditoría se niega a abrir direcciones locales o de red privada, y la descarga de CVs no permite salir de su carpeta.
+
+## Subirlo a GitHub como proyecto de portfolio
+
+El `.gitignore` ya deja afuera `.env` y `data/` (tu perfil con tus datos personales, la base y los CVs). En GitHub queda `server/profile.example.json`, un perfil de ejemplo sin tus datos. Antes del primer `git push`, corré `git status` y fijate que no aparezcan ni `.env` ni `data/`.
+
+## Ideas para seguir
+
+- Leer automáticamente las alertas de LinkedIn y Bumeran que te llegan al mail (con la API de Gmail).
+- Avisarte por Telegram cuando aparezca un aviso con más de 80 de encaje.
+- Generar el boceto del rediseño de cada negocio como una página HTML.
+- Pasar de SQLite a PostgreSQL y desplegarlo en un servidor para que corra aunque tu compu esté apagada.

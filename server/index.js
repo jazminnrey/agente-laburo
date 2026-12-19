@@ -1,0 +1,198 @@
+import express from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import cron from 'node-cron';
+import { config, hasAI, hasPlaces } from './config.js';
+import { db, getSettings, saveSettings, parseJSON, now } from './db.js';
+import { getProfile, saveProfile } from './profile.js';
+import { runJobSearch, analyzeOne, state } from './jobs/pipeline.js';
+import { tailorCV, renderPDF } from './jobs/cv.js';
+import { runLeadSearch, auditOne, proposalFor, leadState } from './leads/pipeline.js';
+import { dedupeKey } from './util.js';
+import { checkInbox, inboxDir } from './jobs/inbox.js';
+
+const app = express();
+app.use(express.json({ limit: '1mb' }));
+
+const JOB_STATUSES = ['nuevo', 'me interesa', 'postulada', 'entrevista', 'descartado'];
+const LEAD_STATUSES = ['nuevo', 'contactado', 'respondió', 'cliente', 'descartado'];
+
+const wrap = (fn) => (req, res) => Promise.resolve().then(() => fn(req, res)).catch((e) => res.status(400).json({ error: e.message }));
+const jobOut = (j) => j && ({ ...j, analysis: parseJSON(j.analysis) });
+const leadOut = (l) => l && ({ ...l, audit: parseJSON(l.audit), proposal: parseJSON(l.proposal) });
+
+// ---------- Estado ----------
+app.get('/api/status', (req, res) => {
+  const lastRuns = db.prepare('SELECT * FROM runs ORDER BY id DESC LIMIT 10').all().map((r) => ({ ...r, summary: parseJSON(r.summary) }));
+  const counts = Object.fromEntries(db.prepare('SELECT status, COUNT(*) n FROM jobs GROUP BY status').all().map((r) => [r.status, r.n]));
+  res.json({
+    ai: hasAI(), places: hasPlaces(), cron: config.cron,
+    jobs: { running: state.running, step: state.step, lastError: state.lastError, counts },
+    leads: { running: leadState.running, step: leadState.step },
+    lastRuns,
+  });
+});
+
+// ---------- Empleos ----------
+app.get('/api/jobs', (req, res) => {
+  const { status, minScore = 0, q = '', source } = req.query;
+  let sql = 'SELECT id, source, title, company, location, remote, url, published_at, fetched_at, status, score, analysis, cv_file, notes FROM jobs WHERE COALESCE(score, 0) >= ?';
+  const args = [Number(minScore) || 0];
+  if (status) { sql += ' AND status = ?'; args.push(status); } else { sql += " AND status != 'descartado'"; }
+  if (source) { sql += ' AND source = ?'; args.push(source); }
+  if (q) { sql += ' AND (title LIKE ? OR company LIKE ?)'; args.push(`%${q}%`, `%${q}%`); }
+  sql += ' ORDER BY score IS NULL, score DESC, fetched_at DESC LIMIT 300';
+  res.json(db.prepare(sql).all(...args).map(jobOut));
+});
+
+app.get('/api/jobs/:id', (req, res) => {
+  const j = db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id);
+  if (!j) return res.status(404).json({ error: 'No existe ese aviso' });
+  res.json(jobOut(j));
+});
+
+app.patch('/api/jobs/:id', wrap((req, res) => {
+  const { status, notes } = req.body;
+  if (status && !JOB_STATUSES.includes(status)) throw new Error('Estado inválido');
+  const r = db.prepare('UPDATE jobs SET status = COALESCE(?, status), notes = COALESCE(?, notes) WHERE id = ?')
+    .run(status ?? null, notes ?? null, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'No existe ese aviso' });
+  res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id)));
+}));
+
+app.post('/api/jobs/run', (req, res) => {
+  if (state.running) return res.status(409).json({ error: 'Ya hay una búsqueda en curso' });
+  runJobSearch().catch((e) => console.error('[empleos]', e.message));
+  res.json({ started: true });
+});
+
+// Cargar a mano un aviso de LinkedIn, Bumeran, Indeed, etc. (pegando el texto).
+app.post('/api/jobs/manual', wrap(async (req, res) => {
+  const { title, company = '', url = '', location = '', description } = req.body;
+  if (!title || !description) throw new Error('Necesito al menos el título y el texto del aviso.');
+  if (url && !/^https?:\/\//i.test(url)) throw new Error('El link tiene que empezar con http:// o https://');
+  const id = `manual:${Date.now()}`;
+  db.prepare(`INSERT INTO jobs (id, source, title, company, location, remote, url, description, fetched_at, dedupe_key)
+    VALUES (?, 'manual', ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .run(id, title, company, location, /remot/i.test(location) ? 1 : 0, url, description, now(), dedupeKey(title, company));
+  const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(id);
+  await analyzeOne(job);
+  res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(id)));
+}));
+
+app.post('/api/jobs/:id/analyze', wrap(async (req, res) => {
+  const job = db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id);
+  if (!job) return res.status(404).json({ error: 'No existe ese aviso' });
+  await analyzeOne(job);
+  res.json(jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(job.id)));
+}));
+
+app.post('/api/jobs/:id/cv', wrap(async (req, res) => {
+  const job = jobOut(db.prepare('SELECT * FROM jobs WHERE id = ?').get(req.params.id));
+  if (!job) return res.status(404).json({ error: 'No existe ese aviso' });
+  const profile = getProfile();
+  const cv = await tailorCV(job, job.analysis, profile);
+  const file = renderPDF(cv, profile, `CV ${profile.nombre} ${job.company || ''} ${job.title}`);
+  db.prepare('UPDATE jobs SET cv_file = ? WHERE id = ?').run(file, job.id);
+  res.json({ file, descartadas: cv.descartadas, cv });
+}));
+
+app.get('/api/cvs/:file', (req, res) => {
+  const file = path.basename(req.params.file); // evita salir de la carpeta
+  const full = path.join(config.dataDir, 'cvs', file);
+  if (!file.endsWith('.pdf') || !fs.existsSync(full)) return res.status(404).json({ error: 'No existe ese CV' });
+  res.download(full);
+});
+
+// ---------- Clientes (agencia) ----------
+app.get('/api/leads', (req, res) => {
+  const { status } = req.query;
+  const rows = status
+    ? db.prepare('SELECT * FROM leads WHERE status = ? ORDER BY opportunity DESC').all(status)
+    : db.prepare("SELECT * FROM leads WHERE status != 'descartado' ORDER BY opportunity IS NULL, opportunity DESC").all();
+  res.json(rows.map(leadOut));
+});
+
+app.post('/api/leads/run', (req, res) => {
+  if (leadState.running) return res.status(409).json({ error: 'Ya hay una búsqueda de clientes en curso' });
+  const queries = Array.isArray(req.body?.queries) ? req.body.queries.filter((q) => typeof q === 'string' && q.trim()) : null;
+  runLeadSearch(queries).catch((e) => console.error('[clientes]', e.message));
+  res.json({ started: true });
+});
+
+app.post('/api/leads/manual', wrap(async (req, res) => {
+  const { name, website = '', address = '' } = req.body;
+  if (!name) throw new Error('Falta el nombre del negocio.');
+  if (website && !/^https?:\/\//i.test(website)) throw new Error('La web tiene que empezar con http:// o https://');
+  const id = `manual:${Date.now()}`;
+  db.prepare('INSERT INTO leads (id, name, address, website, created_at) VALUES (?, ?, ?, ?, ?)').run(id, name, address, website, now());
+  await auditOne(db.prepare('SELECT * FROM leads WHERE id = ?').get(id));
+  res.json(leadOut(db.prepare('SELECT * FROM leads WHERE id = ?').get(id)));
+}));
+
+app.post('/api/leads/:id/audit', wrap(async (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'No existe ese negocio' });
+  await auditOne(lead);
+  res.json(leadOut(db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id)));
+}));
+
+app.post('/api/leads/:id/proposal', wrap(async (req, res) => {
+  const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id);
+  if (!lead) return res.status(404).json({ error: 'No existe ese negocio' });
+  await proposalFor(lead);
+  res.json(leadOut(db.prepare('SELECT * FROM leads WHERE id = ?').get(lead.id)));
+}));
+
+app.patch('/api/leads/:id', wrap((req, res) => {
+  const { status, notes } = req.body;
+  if (status && !LEAD_STATUSES.includes(status)) throw new Error('Estado inválido');
+  const r = db.prepare('UPDATE leads SET status = COALESCE(?, status), notes = COALESCE(?, notes) WHERE id = ?')
+    .run(status ?? null, notes ?? null, req.params.id);
+  if (!r.changes) return res.status(404).json({ error: 'No existe ese negocio' });
+  res.json(leadOut(db.prepare('SELECT * FROM leads WHERE id = ?').get(req.params.id)));
+}));
+
+// ---------- Configuración y perfil ----------
+app.get('/api/settings', (req, res) => res.json(getSettings()));
+app.put('/api/settings', wrap((req, res) => {
+  const s = req.body || {};
+  if (s.excludeTitle) new RegExp(s.excludeTitle); // valida la expresión
+  res.json(saveSettings(s));
+}));
+app.get('/api/profile', (req, res) => res.json(getProfile()));
+app.put('/api/profile', wrap((req, res) => res.json(saveProfile(req.body))));
+
+// ---------- Dashboard ----------
+const dist = path.join(config.root, 'client', 'dist');
+if (fs.existsSync(dist)) {
+  app.use(express.static(dist));
+  app.get(/^\/(?!api\/).*/, (req, res) => res.sendFile(path.join(dist, 'index.html')));
+}
+
+// Errores no previstos: respuesta JSON sin detalles internos.
+app.use((err, req, res, next) => {
+  console.error('[error]', err.message);
+  res.status(err.status || 500).json({ error: err.status === 400 ? 'Pedido inválido' : 'Error interno' });
+});
+
+// Bandeja de entrada: revisa cada minuto si llegaron avisos nuevos (por ejemplo, de la tarea programada de Claude).
+const inboxTick = () => checkInbox().then((s) => s && console.log('[bandeja]', JSON.stringify(s))).catch((e) => console.error('[bandeja]', e.message));
+setTimeout(inboxTick, 3000);
+setInterval(inboxTick, 60 * 1000);
+app.post('/api/inbox/check', wrap(async (req, res) => res.json((await checkInbox()) || { archivos: [] })));
+
+// Búsqueda automática diaria mientras el servidor esté prendido.
+if (cron.validate(config.cron)) {
+  cron.schedule(config.cron, () => {
+    if (!state.running) runJobSearch().then((s) => console.log('[cron] búsqueda lista', s)).catch((e) => console.error('[cron]', e.message));
+  });
+}
+
+// Solo escucha en tu compu (127.0.0.1): nadie de tu red puede entrar.
+app.listen(config.port, '127.0.0.1', () => {
+  console.log(`\n  Laburo Agent corriendo en http://localhost:${config.port}`);
+  console.log(`  IA: ${hasAI() ? 'activada' : 'sin API key (puntaje por palabras clave)'} · Google Places: ${hasPlaces() ? 'activado' : 'sin clave'}`);
+  console.log(`  Búsqueda automática: "${config.cron}"`);
+  console.log(`  Bandeja de entrada: ${inboxDir}\n`);
+});

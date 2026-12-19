@@ -1,0 +1,191 @@
+import { useEffect, useState, useCallback } from 'react';
+import { api, enc } from '../api.js';
+
+const STATUSES = ['nuevo', 'contactado', 'respondió', 'cliente', 'descartado'];
+const tone = (s) => (s == null ? 'none' : s >= 60 ? 'high' : s >= 30 ? 'mid' : 'low');
+
+export default function Leads({ status, onChange }) {
+  const [leads, setLeads] = useState([]);
+  const [filterStatus, setFilterStatus] = useState('');
+  const [queries, setQueries] = useState('');
+  const [selectedId, setSelectedId] = useState(null);
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    api.get(`/api/leads${filterStatus ? `?status=${enc(filterStatus)}` : ''}`).then(setLeads).catch((e) => setError(e.message));
+  }, [filterStatus]);
+  useEffect(() => { load(); }, [load]);
+  useEffect(() => { api.get('/api/settings').then((s) => setQueries((s.leadQueries || []).join('\n'))); }, []);
+  const running = status?.leads.running;
+  useEffect(() => { if (running === false) load(); }, [running, load]);
+
+  const run = async () => {
+    setError('');
+    try {
+      await api.post('/api/leads/run', { queries: queries.split('\n').map((q) => q.trim()).filter(Boolean) });
+      onChange();
+    } catch (e) { setError(e.message); }
+  };
+
+  const selected = leads.find((l) => l.id === selectedId);
+
+  return (
+    <section className="view">
+      <header className="view-head">
+        <div>
+          <h1>Clientes para tu agencia</h1>
+          <p className="lede">Negocios cuya web (o falta de web) deja lugar para tu propuesta. Más arriba, más oportunidad.</p>
+        </div>
+        <div className="head-actions">
+          <button className="btn ghost" onClick={() => setAdding((v) => !v)}>{adding ? 'Cerrar' : 'Agregar un negocio a mano'}</button>
+        </div>
+      </header>
+
+      {error && <p className="error" role="alert">{error}</p>}
+      {adding && <ManualLead onDone={(l) => { setAdding(false); load(); setSelectedId(l.id); }} />}
+
+      <div className="panel search-panel">
+        <label className="block">Qué buscar en Google Maps (una búsqueda por línea)
+          <textarea rows="3" value={queries} onChange={(e) => setQueries(e.target.value)} placeholder="tienda de ropa en Córdoba, Argentina" />
+        </label>
+        <div className="row-actions">
+          <button className="btn primary" onClick={run} disabled={running || !status?.places}>{running ? 'Buscando y auditando…' : 'Buscar negocios y auditar sus webs'}</button>
+          {!status?.places && <span className="hint">Necesitás GOOGLE_API_KEY en el .env. Mientras tanto, podés agregar negocios a mano.</span>}
+          {status?.places && <span className="hint">Cada búsqueda usa crédito de Google (tiene un cupo mensual gratis).</span>}
+        </div>
+      </div>
+
+      <div className="filters">
+        <label>Estado
+          <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
+            <option value="">Todos menos descartados</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{s}</option>)}
+          </select>
+        </label>
+      </div>
+
+      <div className="split">
+        <ul className="list" aria-label="Negocios">
+          {leads.map((l) => (
+            <li key={l.id}>
+              <button className={`row ${selectedId === l.id ? 'is-on' : ''}`} onClick={() => setSelectedId(l.id)}>
+                <span className={`score score-${tone(l.opportunity)}`}>{l.opportunity ?? '–'}</span>
+                <span className="row-main">
+                  <span className="row-title">{l.name}</span>
+                  <span className="row-sub">{l.website ? l.website.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '') : 'Sin web'}</span>
+                </span>
+                <span className={`tag status-${l.status.replace(' ', '-')}`}>{l.status}</span>
+              </button>
+            </li>
+          ))}
+          {!leads.length && <li className="empty">Todavía no hay negocios. Buscá en Google Maps o agregá uno a mano.</li>}
+        </ul>
+        <div className="detail">
+          {selected ? <LeadDetail key={selected.id} lead={selected} onUpdate={load} ai={status?.ai} /> : <p className="empty">Elegí un negocio para ver la auditoría y escribir la propuesta.</p>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function LeadDetail({ lead, onUpdate, ai }) {
+  const audit = lead.audit || {};
+  const ps = audit.facts?.pagespeed;
+  const p = lead.proposal;
+  const [notes, setNotes] = useState(lead.notes || '');
+  const [busy, setBusy] = useState('');
+  const [msg, setMsg] = useState('');
+
+  const act = async (label, fn) => {
+    setBusy(label); setMsg('');
+    try { await fn(); onUpdate(); } catch (e) { setMsg(e.message); } finally { setBusy(''); }
+  };
+  const copy = (text) => navigator.clipboard.writeText(text).then(() => setMsg('Copiado.'));
+
+  return (
+    <article className="sheet">
+      <header className="sheet-head">
+        <div className={`dial dial-${tone(lead.opportunity)}`}>
+          <span className="dial-num">{lead.opportunity ?? '–'}</span>
+          <span className="dial-label">oportunidad</span>
+        </div>
+        <div>
+          <h2>{lead.name}</h2>
+          <p className="meta">{lead.address}</p>
+          <p className="meta">
+            {lead.website ? <a href={lead.website} target="_blank" rel="noreferrer noopener">Ver su web</a> : 'No tiene web'}
+            {lead.maps_url && <> / <a href={lead.maps_url} target="_blank" rel="noreferrer noopener">Google Maps</a></>}
+            {lead.rating != null && ` / ${lead.rating} estrellas (${lead.reviews} reseñas)`}
+            {lead.phone && ` / ${lead.phone}`}
+          </p>
+        </div>
+      </header>
+
+      <h3>Lo que encontró la auditoría</h3>
+      <ul className="gaps">{(audit.findings || ['Sin auditar todavía.']).map((f, i) => <li key={i}>{f}</li>)}</ul>
+      {ps && (
+        <dl className="facts">
+          <div><dt>Velocidad en celular</dt><dd>{ps.performance ?? '–'}/100</dd></div>
+          <div><dt>SEO</dt><dd>{ps.seo ?? '–'}/100</dd></div>
+          <div><dt>Accesibilidad</dt><dd>{ps.accessibility ?? '–'}/100</dd></div>
+          <div><dt>Plataforma</dt><dd>{audit.facts.platform || 'No detectada'}</dd></div>
+        </dl>
+      )}
+
+      <div className="actions">
+        <button className="btn primary" disabled={!ai || busy} onClick={() => act('p', () => api.post(`/api/leads/${enc(lead.id)}/proposal`))}>{busy === 'p' ? 'Escribiendo…' : p ? 'Escribir otra propuesta' : 'Escribir propuesta'}</button>
+        <button className="btn ghost" disabled={busy} onClick={() => act('a', () => api.post(`/api/leads/${enc(lead.id)}/audit`))}>{busy === 'a' ? 'Auditando…' : 'Auditar de nuevo'}</button>
+      </div>
+      {msg && <p className="note" role="status">{msg}</p>}
+
+      {p && (
+        <div className="proposal">
+          <h3>Borrador de mail</h3>
+          <p className="subject">{p.asunto}</p>
+          <pre className="draft">{p.mensaje}</pre>
+          <button className="btn small" onClick={() => copy(`${p.asunto}\n\n${p.mensaje}`)}>Copiar mail</button>
+          <h3>Versión para WhatsApp o Instagram</h3>
+          <pre className="draft">{p.mensaje_whatsapp}</pre>
+          <button className="btn small" onClick={() => copy(p.mensaje_whatsapp)}>Copiar mensaje</button>
+          <div className="two">
+            <div><h3>Mejoras para proponerle</h3><ul className="ticks">{p.mejoras.map((m, i) => <li key={i}>{m}</li>)}</ul></div>
+            <div><h3>Ideas para el boceto</h3><ul>{p.brief_rediseno.map((m, i) => <li key={i}>{m}</li>)}</ul></div>
+          </div>
+          <p className="hint">Mandalo vos, de a uno y revisándolo antes. Nada de envíos masivos.</p>
+        </div>
+      )}
+
+      <div className="status-bar" role="group" aria-label="Estado del negocio">
+        {STATUSES.map((s) => (
+          <button key={s} className={`chip ${lead.status === s ? 'is-on' : ''}`} onClick={() => act('st', () => api.patch(`/api/leads/${enc(lead.id)}`, { status: s }))}>{s}</button>
+        ))}
+      </div>
+      <label className="block">Notas
+        <textarea rows="3" value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={() => notes !== (lead.notes || '') && act('n', () => api.patch(`/api/leads/${enc(lead.id)}`, { notes }))} placeholder="Ej.: le escribí por Instagram el 20/12" />
+      </label>
+    </article>
+  );
+}
+
+function ManualLead({ onDone }) {
+  const [f, setF] = useState({ name: '', website: '', address: '' });
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const submit = async (e) => {
+    e.preventDefault(); setBusy(true); setErr('');
+    try { onDone(await api.post('/api/leads/manual', f)); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <form className="panel" onSubmit={submit}>
+      <div className="grid2">
+        <label>Nombre del negocio<input required value={f.name} onChange={set('name')} placeholder="Muy Chulas" /></label>
+        <label>Web<input type="url" value={f.website} onChange={set('website')} placeholder="https:// (vacío si no tiene)" /></label>
+        <label>Dirección o ciudad<input value={f.address} onChange={set('address')} /></label>
+      </div>
+      {err && <p className="error" role="alert">{err}</p>}
+      <button className="btn primary" disabled={busy}>{busy ? 'Auditando…' : 'Guardar y auditar'}</button>
+    </form>
+  );
+}
