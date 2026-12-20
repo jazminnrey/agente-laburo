@@ -73,7 +73,8 @@ async function findArea(lugar) {
   const hit = list.find((p) => p.osm_type === 'relation' && /city|town|village|administrative|municipality/.test(`${p.addresstype} ${p.type}`))
     || list.find((p) => p.osm_type === 'relation');
   if (!hit) throw new Error(`No encontré "${lugar}" en OpenStreetMap. Probá con "ciudad, provincia".`);
-  return { areaId: 3600000000 + Number(hit.osm_id), nombre: hit.display_name };
+  const [s, n, w, e] = hit.boundingbox.map(Number);
+  return { areaId: 3600000000 + Number(hit.osm_id), nombre: hit.display_name, viewbox: `${w},${n},${e},${s}` };
 }
 
 const esc = (s) => s.replace(/[\\"]/g, '\\$&');
@@ -89,33 +90,66 @@ function buildQuery(areaId, rubro, tags, max) {
 // El servidor gratis de Overpass a veces está lleno (responde 429 o 5xx): se reintenta esperando cada vez más.
 async function overpass(query) {
   let last = 0;
-  const waits = [0, 0, 0, 5000, 5000, 5000, 12000];
+  const waits = [0, 0, 0, 6000];
   for (let i = 0; i < waits.length; i++) {
     if (waits[i]) await sleep(waits[i]);
     const res = await fetchWithTimeout(OVERPASS[i % OVERPASS.length], {
       method: 'POST',
       headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `data=${encodeURIComponent(query)}`,
-    }, 40000).catch(() => null);
-    if (res?.ok) return res.json();
-    last = res?.status || 'sin respuesta';
+    }, 30000).catch(() => null);
+    // Ojo: cuando está lleno a veces responde 200 con una página de error en vez de datos.
+    const text = res?.ok ? await res.text().catch(() => '') : '';
+    try { if (text) return JSON.parse(text); } catch { /* página de error: probar otro */ }
+    last = res ? (res.ok ? 'servidor lleno' : res.status) : 'sin respuesta';
     if (res && ![429, 502, 503, 504].includes(res.status) && i % OVERPASS.length === OVERPASS.length - 1) break;
   }
-  throw new Error(`OpenStreetMap está ocupado (${last}). Probá de nuevo en un rato.`);
+  throw new Error(`Los servidores de mapas están ocupados (${last}).`);
 }
 
 const street = (t) => [t['addr:street'], t['addr:housenumber']].filter(Boolean).join(' ');
+
+// Plan B cuando Overpass está lleno: el buscador de Nominatim también encuentra negocios por rubro
+// dentro del recuadro de la ciudad (hasta 40 por rubro). Trae menos datos, pero casi siempre responde.
+async function nominatimPlaces(area, rubro, tags) {
+  const terms = tags ? tags.map((t) => `[${t}]`) : [rubro];
+  const out = [];
+  for (const q of terms) {
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=40&bounded=1&extratags=1&addressdetails=1&accept-language=es&viewbox=${area.viewbox}&q=${encodeURIComponent(q)}`;
+    const res = await fetchWithTimeout(url, { headers: { 'User-Agent': UA } });
+    if (res.ok) {
+      for (const p of await res.json()) {
+        const a = p.address || {};
+        out.push({
+          type: p.osm_type, id: p.osm_id,
+          tags: { ...(p.extratags || {}), name: p.name, 'addr:street': a.road, 'addr:housenumber': a.house_number, 'addr:city': a.city || a.town || a.village },
+        });
+      }
+    }
+    await sleep(1100); // límite de Nominatim: un pedido por segundo
+  }
+  return out;
+}
 
 export async function searchOSM(query, max = 20) {
   const { rubro, lugar } = parseQuery(query);
   const area = await findArea(lugar);
   await sleep(1100); // respetar el límite de Nominatim antes de seguir
   const tags = tagsFor(rubro);
-  const data = await overpass(buildQuery(area.areaId, rubro, tags, max));
+  let elements;
+  try {
+    elements = (await overpass(buildQuery(area.areaId, rubro, tags, max))).elements || [];
+  } catch (e) {
+    console.warn('[clientes] Overpass no respondió, uso el buscador de Nominatim:', e.message);
+    elements = await nominatimPlaces(area, rubro, tags);
+    if (!elements.length) throw new Error(`${e.message} Probá de nuevo en un rato.`);
+  }
   const lugarCorto = lugar.split(',')[0];
 
-  const items = (data.elements || [])
+  const seen = new Set();
+  const items = elements
     .filter((e) => e.tags?.name && !e.tags['disused:shop'])
+    .filter((e) => !seen.has(`${e.type}/${e.id}`) && seen.add(`${e.type}/${e.id}`))
     .map((e) => {
       const t = e.tags;
       const ig = t['contact:instagram'] ? `instagram.com/${t['contact:instagram'].replace(/^@|^https?:\/\/(www\.)?instagram\.com\//i, '')}` : '';
