@@ -1,4 +1,4 @@
-import { db, getSettings, now, startRun, finishRun, parseJSON } from '../db.js';
+import { db, getSettings, saveSettings, now, startRun, finishRun, parseJSON } from '../db.js';
 import { searchPlaces } from './places.js';
 import { searchOSM } from './osm.js';
 import { hasPlaces } from '../config.js';
@@ -20,11 +20,13 @@ export async function runLeadSearch(queries) {
   if (leadState.running) throw new Error('Ya hay una búsqueda de clientes en curso.');
   leadState.running = true;
   let runId = null;
-  const summary = { consultas: [], nuevos: 0, auditados: 0, errores: [] };
+  const summary = { consultas: [], encontrados: 0, nuevos: 0, auditados: 0, errores: [] };
   try {
     const settings = await getSettings();
     const list = queries?.length ? queries : settings.leadQueries;
     summary.consultas = list;
+    // Lo que escribiste queda guardado: la próxima vez el cuadro aparece con tu última búsqueda.
+    if (queries?.length) await saveSettings({ leadQueries: list });
     runId = await startRun('clientes');
     for (const q of list) {
       leadState.step = `Buscando "${q}"…`;
@@ -32,11 +34,14 @@ export async function runLeadSearch(queries) {
         // Con clave de Google se usa Google Maps; sin clave, OpenStreetMap (gratis).
         const places = hasPlaces() ? await searchPlaces(q, settings.leadsPerQuery) : await searchOSM(q, settings.leadsPerQuery);
         if (!hasPlaces()) await sleep(1500); // no saturar los servidores gratis de OpenStreetMap
+        summary.encontrados += places.length;
+        console.log(`[clientes] "${q}": ${places.length} negocios`);
         for (const p of places) {
           const r = await insertLead({ ...p, search_query: q, created_at: now() });
           if (r.changes) summary.nuevos += 1;
         }
       } catch (e) {
+        console.error('[clientes]', q, e.message);
         summary.errores.push(`${q}: ${e.message}`);
       }
     }

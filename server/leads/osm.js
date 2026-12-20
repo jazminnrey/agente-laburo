@@ -40,7 +40,12 @@ const RUBROS = [
 ];
 
 const UA = 'laburo-agent/1.0 (agente personal; busqueda de clientes, pocas consultas)';
-const OVERPASS = 'https://overpass-api.de/api/interpreter';
+// Servidores gratis de Overpass: si uno está lleno se prueba el siguiente.
+const OVERPASS = [
+  'https://overpass-api.de/api/interpreter',
+  'https://overpass.private.coffee/api/interpreter',
+  'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+];
 
 // "tienda de ropa en Córdoba, Argentina" → { rubro: 'tienda de ropa', lugar: 'Córdoba, Argentina' }
 export function parseQuery(q) {
@@ -53,11 +58,17 @@ export function tagsFor(rubro) {
   return RUBROS.find(([re]) => re.test(n))?.[1] || null;
 }
 
-async function findArea(lugar) {
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=es&q=${encodeURIComponent(lugar)}`;
+async function nominatim(lugar, extra = '') {
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&accept-language=es${extra}&q=${encodeURIComponent(lugar)}`;
   const res = await fetchWithTimeout(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`OpenStreetMap no encontró la ciudad (error ${res.status}).`);
-  const list = await res.json();
+  return res.json();
+}
+
+async function findArea(lugar) {
+  // Primero en Argentina (si no, "Córdoba" puede ser la de España); si no aparece, en todo el mundo.
+  let list = await nominatim(lugar, '&countrycodes=ar');
+  if (!list.length) { await sleep(1100); list = await nominatim(lugar); }
   // Preferimos ciudades o partidos (relaciones), que tienen límites para buscar adentro.
   const hit = list.find((p) => p.osm_type === 'relation' && /city|town|village|administrative|municipality/.test(`${p.addresstype} ${p.type}`))
     || list.find((p) => p.osm_type === 'relation');
@@ -78,16 +89,17 @@ function buildQuery(areaId, rubro, tags, max) {
 // El servidor gratis de Overpass a veces está lleno (responde 429 o 5xx): se reintenta esperando cada vez más.
 async function overpass(query) {
   let last = 0;
-  for (const wait of [0, 4000, 8000, 16000]) {
-    if (wait) await sleep(wait);
-    const res = await fetchWithTimeout(OVERPASS, {
+  const waits = [0, 0, 0, 5000, 5000, 5000, 12000];
+  for (let i = 0; i < waits.length; i++) {
+    if (waits[i]) await sleep(waits[i]);
+    const res = await fetchWithTimeout(OVERPASS[i % OVERPASS.length], {
       method: 'POST',
       headers: { 'User-Agent': UA, 'Content-Type': 'application/x-www-form-urlencoded' },
       body: `data=${encodeURIComponent(query)}`,
     }, 40000).catch(() => null);
     if (res?.ok) return res.json();
     last = res?.status || 'sin respuesta';
-    if (res && ![429, 502, 503, 504].includes(res.status)) break;
+    if (res && ![429, 502, 503, 504].includes(res.status) && i % OVERPASS.length === OVERPASS.length - 1) break;
   }
   throw new Error(`OpenStreetMap está ocupado (${last}). Probá de nuevo en un rato.`);
 }

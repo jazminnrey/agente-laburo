@@ -147,11 +147,19 @@ app.get('/api/cvs/:file', wrap(async (req, res) => {
 
 // ---------- Clientes (agencia) ----------
 app.get('/api/leads', wrap(async (req, res) => {
-  const { status } = req.query;
-  const rows = status
-    ? await db.all('SELECT * FROM leads WHERE status = ? ORDER BY opportunity DESC', String(status))
-    : await db.all("SELECT * FROM leads WHERE status != 'descartado' ORDER BY opportunity IS NULL, opportunity DESC");
-  res.json(rows.map(leadOut));
+  const { status, search } = req.query;
+  let sql = 'SELECT * FROM leads WHERE ';
+  const args = [];
+  if (status) { sql += 'status = ?'; args.push(String(status)); } else sql += "status != 'descartado'";
+  if (search) { sql += ' AND search_query = ?'; args.push(String(search)); }
+  sql += ' ORDER BY opportunity IS NULL, opportunity DESC, created_at DESC';
+  res.json((await db.all(sql, ...args)).map(leadOut));
+}));
+
+// Búsquedas hechas (para filtrar la lista por "peluquerías en Córdoba", etc.), la más nueva primero.
+app.get('/api/leads/searches', wrap(async (req, res) => {
+  res.json(await db.all(`SELECT search_query AS query, COUNT(*) AS n, MAX(created_at) AS last FROM leads
+    WHERE search_query IS NOT NULL AND search_query != '' GROUP BY search_query ORDER BY last DESC`));
 }));
 
 app.post('/api/leads/run', (req, res) => {
