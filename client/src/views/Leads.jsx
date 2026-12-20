@@ -8,6 +8,8 @@ const tone = (s) => (s == null ? 'none' : s >= 60 ? 'high' : s >= 30 ? 'mid' : '
 export default function Leads({ status, onChange }) {
   const [leads, setLeads] = useState([]);
   const [filterStatus, setFilterStatus] = useState('');
+  const [search, setSearch] = useState('');
+  const [searches, setSearches] = useState([]);
   const [queries, setQueries] = useState('');
   const [selectedId, setSelectedId] = useState(null);
   const select = (id) => { setSelectedId(id); if (window.matchMedia('(max-width: 980px)').matches) window.scrollTo(0, 0); };
@@ -17,17 +19,27 @@ export default function Leads({ status, onChange }) {
   const [error, setError] = useState('');
 
   const load = useCallback(() => {
-    api.get(`/api/leads${filterStatus ? `?status=${enc(filterStatus)}` : ''}`).then(setLeads).catch((e) => setError(e.message));
-  }, [filterStatus]);
+    api.get(`/api/leads?status=${enc(filterStatus)}&search=${enc(search)}`).then(setLeads).catch((e) => setError(e.message));
+    api.get('/api/leads/searches').then(setSearches).catch(() => {});
+  }, [filterStatus, search]);
   useEffect(() => { load(); }, [load]);
   useEffect(() => { api.get('/api/settings').then((s) => setQueries((s.leadQueries || []).join('\n'))); }, []);
   const running = status?.leads.running;
-  useEffect(() => { if (running === false) load(); }, [running, load]);
+  const lastRun = status?.lastRuns?.find((r) => r.kind === 'clientes');
+  // Al terminar una búsqueda, mostrar solo lo que trajo esa búsqueda (si fue una sola).
+  const [justRan, setJustRan] = useState(false);
+  useEffect(() => {
+    if (running !== false) return;
+    if (justRan && lastRun?.summary?.consultas?.length === 1) setSearch(lastRun.summary.consultas[0]);
+    setJustRan(false);
+    load();
+  }, [running]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async () => {
     setError('');
     try {
       await api.post('/api/leads/run', { queries: queries.split('\n').map((q) => q.trim()).filter(Boolean) });
+      setJustRan(true);
       onChange();
     } catch (e) { setError(e.message); }
   };
@@ -58,9 +70,28 @@ export default function Leads({ status, onChange }) {
           {status && !status.places && <span className="hint">Busca en OpenStreetMap (gratis). Escribí rubro y ciudad, por ejemplo "peluquería en Villa María, Córdoba". Tiene menos negocios que Google Maps.</span>}
           {status?.places && <span className="hint">Busca en Google Maps. Cada búsqueda usa crédito de Google (tiene un cupo mensual gratis).</span>}
         </div>
+        {running && status?.leads.step && <p className="hint">{status.leads.step}</p>}
+        {!running && lastRun?.summary && (
+          <p className="hint">
+            Última búsqueda: {lastRun.summary.encontrados ?? '?'} negocios encontrados, {lastRun.summary.nuevos} nuevos en tu lista
+            {lastRun.summary.encontrados > 0 && lastRun.summary.nuevos === 0 && ' (los demás ya estaban)'}.
+          </p>
+        )}
+        {!running && lastRun?.summary?.errores?.length > 0 && (
+          <details className="notice" open>
+            <summary>La última búsqueda tuvo {lastRun.summary.errores.length} problema(s)</summary>
+            <ul>{lastRun.summary.errores.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          </details>
+        )}
       </div>
 
       <div className="filters">
+        <label>Búsqueda
+          <select value={search} onChange={(e) => setSearch(e.target.value)}>
+            <option value="">Todas</option>
+            {searches.map((s) => <option key={s.query} value={s.query}>{s.query} ({s.n})</option>)}
+          </select>
+        </label>
         <label>Estado
           <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
             <option value="">Todos menos descartados</option>
